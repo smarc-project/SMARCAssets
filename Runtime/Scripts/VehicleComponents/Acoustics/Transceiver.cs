@@ -161,7 +161,31 @@ namespace VehicleComponents.Acoustics
             bottomFiringVectors = selectedVecs.ToArray();
         }
 
-        bool FrontSphereCast(Vector3 from, Vector3 to, out RaycastHit hit, float maxDist = Mathf.Infinity)
+        /// <summary>
+        /// A sphere cast whose blocking hit is the nearest one not on this transceiver's own vehicle.
+        /// A cast that starts at this transceiver starts inside its vehicle and can meet that vehicle's hull,
+        /// fins or propellers on the way out; its own body does not block its own sound.
+        /// Distance 0 means the sphere already overlapped that collider at the start; SphereCast never
+        /// reported those, so they stay ignored.
+        /// </summary>
+        bool SphereCastPastOwnVehicle(Vector3 start, Vector3 direction, float distance, out RaycastHit hit)
+        {
+            hit = new RaycastHit();
+            bool blocked = false;
+            foreach(var candidate in Physics.SphereCastAll(start, MinChannelRadius, direction, distance))
+            {
+                if(candidate.distance == 0) continue;
+                if(HitTargetTx(candidate, this)) continue;
+                if(blocked && candidate.distance >= hit.distance) continue;
+                hit = candidate;
+                blocked = true;
+            }
+            return blocked;
+        }
+
+        // startsAtThisTransceiver: the cast leaves from inside this vehicle, so its own body is excused.
+        // A leg that starts elsewhere (an echo point) is blocked by this vehicle like by any other.
+        bool FrontSphereCast(Vector3 from, Vector3 to, bool startsAtThisTransceiver, out RaycastHit hit, float maxDist = Mathf.Infinity)
         {
             if(IgnoreOcclusions){
                 hit = new RaycastHit();
@@ -176,6 +200,7 @@ namespace VehicleComponents.Acoustics
             Vector3 direction = posDiffVec.normalized;
             Vector3 startPos = from + MinChannelRadius * direction;
             float castDist = Mathf.Min(maxDist, dist) - MinChannelRadius;
+            if(startsAtThisTransceiver) return SphereCastPastOwnVehicle(startPos, direction, castDist, out hit);
             return Physics.SphereCast(startPos, MinChannelRadius, direction, out hit, castDist);
         }
 
@@ -183,7 +208,7 @@ namespace VehicleComponents.Acoustics
         void AddDirectPathDelay(Transceiver tx, List<float> delaysS)
         {
             RaycastHit hit;
-            if(FrontSphereCast(transform.position, tx.transform.position, out hit))
+            if(FrontSphereCast(transform.position, tx.transform.position, startsAtThisTransceiver: true, out hit))
             {
                 // ignore the body that ONLY the target tx is attached to
                 if(!HitTargetTx(hit, tx))
@@ -278,7 +303,7 @@ namespace VehicleComponents.Acoustics
             // now we check from source to surface for occlusions
 
             RaycastHit sourceToSurfaceHit;
-            if(FrontSphereCast(selfPos, echoPoint, out sourceToSurfaceHit, MaxRange))
+            if(FrontSphereCast(selfPos, echoPoint, startsAtThisTransceiver: true, out sourceToSurfaceHit, MaxRange))
             {
                 // there is a hit, no echo
                 if(DrawSignalLines) Debug.DrawLine(selfPos, sourceToSurfaceHit.point, Color.red, 1);
@@ -289,7 +314,7 @@ namespace VehicleComponents.Acoustics
             // source can reach surface, can the surface reach target?
 
             RaycastHit surfaceToTargetHit;
-            if(FrontSphereCast(echoPoint, tx.transform.position, out surfaceToTargetHit, remainingRangeAfterEcho))
+            if(FrontSphereCast(echoPoint, tx.transform.position, startsAtThisTransceiver: false, out surfaceToTargetHit, remainingRangeAfterEcho))
             {
                 // ignore the body that ONLY the target tx is attached to
                 if(!HitTargetTx(surfaceToTargetHit, tx))
@@ -335,7 +360,7 @@ namespace VehicleComponents.Acoustics
                 // cast towards the ground
                 RaycastHit groundHit;
                 bool hitTheGround = false;
-                if(Physics.SphereCast(transform.position, MinChannelRadius, towardsBottomDirection, out groundHit, MaxRange))
+                if(SphereCastPastOwnVehicle(transform.position, towardsBottomDirection, MaxRange, out groundHit))
                 {
                     if(groundHit.colliderEntityId == terrainColliderID) hitTheGround = true;
                 }
