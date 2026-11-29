@@ -1,3 +1,4 @@
+using System.Text;
 using UnityEngine;
 
 using RosMessageTypes.Smarc; // StringStampedMsg
@@ -28,7 +29,8 @@ namespace ROS.Subscribers
                 rosCon.Unsubscribe(topic);
                 return;
             }
-            tx.Write(msg.data);
+            // UTF-8 so AcousticReceiver_Pub gets the same ROS string back on the other side.
+            tx.Write(Encoding.UTF8.GetBytes(msg.data));
         }
 
     }

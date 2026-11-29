@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
@@ -5,33 +6,14 @@ using UnityEngine;
 using Unity.Robotics.Core; //Clock
 using DefaultNamespace.Water; // WaterQueryModel
 using Icosphere = DefaultNamespace.IcoSphere;
-using ROS.Core;
 using DefaultNamespace;
 
 namespace VehicleComponents.Acoustics
 {
 
-    public class StringStamped
-    {
-        public string Data;
-        public double TimeSent;
-        public double TimeReceived;
-       
-        public StringStamped(string data, double timeSent)
-        {
-            Data = data;
-            this.TimeSent = timeSent;
-        }
-
-        public void Received(double time)
-        {
-            TimeReceived = time;
-        }
-    }
-
     [AddComponentMenu("Smarc/Acoustics/Transceiver")]
     [RequireComponent(typeof(MeshFilter))]
-    public class Transceiver : MonoBehaviour, ISoundVelocityUser, IROSPublishable
+    public class Transceiver : MonoBehaviour, ISoundVelocityUser
     {   
         [Tooltip("Speed of sound underwater, defaults to 1500m/s.")]
         public float SoundVelocity = 1500f;
@@ -90,10 +72,23 @@ namespace VehicleComponents.Acoustics
         public GameObject SelfRobotGO {get; private set;}
 
 
-        // cant send/receive a million things
+        // cant send a million things
         // in one tick, so we queue them up
-        Queue<string> sendQueue;
-        Queue<StringStamped> receiveQueue;
+        Queue<byte[]> sendQueue;
+
+        // Every arrival goes to every listener: direct path and echoes alike, each marked IsFirstArrival or not.
+        // A modem keeps only first arrivals; echoes stay available to anything that wants the multipath.
+        public event Action<AcousticPacket> PacketArrived;
+
+        // Shared by all transceivers so an id names one transmission in the whole scene.
+        static int nextTransmissionId;
+
+        // Without a domain reload between plays (fast enter play mode), statics survive; start each play at 0.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetTransmissionIds()
+        {
+            nextTransmissionId = 0;
+        }
         
 
         public void SetSoundVelocity(float vel)
@@ -123,8 +118,7 @@ namespace VehicleComponents.Acoustics
             entireSphereVecs = GetComponent<MeshFilter>().mesh.vertices;
             FilterCompleteSphere();
 
-            sendQueue = new Queue<string>();
-            receiveQueue = new Queue<StringStamped>();
+            sendQueue = new Queue<byte[]>();
 
             SelfRobotGO = Utils.FindParentWithTag(gameObject, "robot", false);
         }
@@ -186,7 +180,7 @@ namespace VehicleComponents.Acoustics
         }
 
 
-        void TransmitDirectPath(string data, Transceiver tx)
+        void AddDirectPathDelay(Transceiver tx, List<float> delaysS)
         {
             RaycastHit hit;
             if(FrontSphereCast(transform.position, tx.transform.position, out hit))
@@ -203,12 +197,12 @@ namespace VehicleComponents.Acoustics
             
             // There is an unobstructed corridor
             float delay = Vector3.Distance(transform.position, tx.transform.position) / SoundVelocity;
-            StartCoroutine(TransmitWithDelay(data, tx, delay));
+            delaysS.Add(delay);
             if(DrawSignalLines) Debug.DrawLine(transform.position, tx.transform.position, Color.green, 0.1f);
             
         }
 
-        void TransmitSurfaceEcho(string data, Transceiver tx)
+        void AddSurfaceEchoDelay(Transceiver tx, List<float> delaysS)
         {
             // To create an echo from the water surface, we need to
             // find out _where_ on the surface the refleciton would occur.
@@ -312,11 +306,11 @@ namespace VehicleComponents.Acoustics
             // TODO could also add in receiver pick-up characteristics here!
             float totalDistanceTraveled = Vector3.Distance(selfPos, echoPoint) + Vector3.Distance(targetPos, echoPoint);
             float delay = totalDistanceTraveled / SoundVelocity;
-            StartCoroutine(TransmitWithDelay(data, tx, delay));
+            delaysS.Add(delay);
 
         }
 
-        void TransmitBottomEcho(string data, Transceiver tx)
+        void AddBottomEchoDelays(Transceiver tx, List<float> delaysS)
         {
             // bottom is problematic, because we cant in good conciense assume its flat like the surface
             // thus we use the shotgun approach:
@@ -418,7 +412,7 @@ namespace VehicleComponents.Acoustics
 
                 float totalDistanceTraveled = groundHit.distance + Vector3.Distance(groundHit.point, targetPos);
                 float delay = totalDistanceTraveled / SoundVelocity;
-                StartCoroutine(TransmitWithDelay(data, tx, delay));
+                delaysS.Add(delay);
                 if(DrawSignalLines)
                 {
                     Debug.DrawLine(groundHit.point, targetHitPoint, Color.blue, 0.1f);
@@ -430,7 +424,7 @@ namespace VehicleComponents.Acoustics
             }
         }
         
-        void Broadcast(string data)
+        void Broadcast(byte[] data)
         {
             if(!WorkInAir)
             {
@@ -439,6 +433,9 @@ namespace VehicleComponents.Acoustics
                 float selfDepth = selfWaterSurfaceLevel - transform.position.y;
                 if(selfDepth < 0) return; // not in water
             }
+
+            int transmissionId = nextTransmissionId++;
+            double timeSent = Clock.NowTimeInSeconds;
 
             // TODO this could be parallelized
             foreach(Transceiver tx in allTransceivers)
@@ -457,7 +454,8 @@ namespace VehicleComponents.Acoustics
                 }
 
 
-                TransmitDirectPath(data, tx);
+                var delaysS = new List<float>();
+                AddDirectPathDelay(tx, delaysS);
 
                 // if an echo is to happen...
                 if(EnableEchoing)
@@ -492,30 +490,33 @@ namespace VehicleComponents.Acoustics
                     // -- Shotgun rays to bottom and spheres from reflection points towards target
                     // ^ Doable, accurate enough, accounts for MOST of the reflections. gg.
 
-                    TransmitSurfaceEcho(data, tx);
-                    TransmitBottomEcho(data, tx);
+                    AddSurfaceEchoDelay(tx, delaysS);
+                    AddBottomEchoDelays(tx, delaysS);
+                }
+
+                foreach(var packet in AcousticPacket.ArrivalsOf(data, transmissionId, this, timeSent, delaysS))
+                {
+                    StartCoroutine(DeliverOnArrival(packet, tx));
                 }
             }
         }
 
-        IEnumerator TransmitWithDelay(string data, Transceiver tx, float delay)
+        IEnumerator DeliverOnArrival(AcousticPacket packet, Transceiver tx)
         {
-            StringStamped dp = new StringStamped(data, Clock.NowTimeInSeconds);
-            yield return new WaitForSeconds(delay);
-            dp.Received(dp.TimeSent + delay);
-            tx.Receive(dp);
+            yield return new WaitForSeconds((float)(packet.TimeReceived - packet.TimeSent));
+            tx.Deliver(packet);
         }
 
-        void Receive(StringStamped data)
+        internal void Deliver(AcousticPacket packet)
         {
-            receiveQueue.Enqueue(data);
+            PacketArrived?.Invoke(packet);
         }
 
         void FixedUpdate()
         {
             if(testBroadcast)
             {
-                Write("Test broadcast from " + name);
+                Write(AsciiBytes.FromString("Test broadcast from " + name));
                 testBroadcast = false;
             }
             // TODO tie this to some frequency as well.
@@ -523,26 +524,15 @@ namespace VehicleComponents.Acoustics
             // data size
             if(sendQueue.Count > 0)
             {
-                string data = sendQueue.Dequeue();
-                Broadcast(data);
+                Broadcast(sendQueue.Dequeue());
             }
         }
 
-        public StringStamped Read()
-        {
-            if(receiveQueue.Count > 0) return receiveQueue.Dequeue();
-            else return null;
-        }
-
-        public void Write(string data)
+        public void Write(byte[] data)
         {
             // TODO limit size? split?
-            sendQueue.Enqueue(data);
-        }
-
-        public bool HasNewData()
-        {
-            return receiveQueue.Count > 0;
+            // A copy, so the caller can reuse its buffer while this one waits in the queue and travels.
+            sendQueue.Enqueue((byte[])data.Clone());
         }
     }
 }
