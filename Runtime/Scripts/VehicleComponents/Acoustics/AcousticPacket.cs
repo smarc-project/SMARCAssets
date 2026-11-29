@@ -6,30 +6,24 @@ namespace VehicleComponents.Acoustics
     /// <summary>
     /// One arrival of one transmission at one receiver.
     /// A transmission reaches a receiver along every open path (direct, surface echo, bottom echoes),
-    /// so the same TransmissionId can arrive several times; IsFirstArrival marks the earliest one.
+    /// so it can arrive several times; IsFirstArrival marks the earliest one, which is all a modem hears.
     /// Times are sim seconds on Unity.Robotics.Core.Clock, and TimeReceived - TimeSent is the exact travel time.
     /// Data is shared between the arrivals of one transmission: do not modify it.
     /// </summary>
     public class AcousticPacket
     {
         public readonly byte[] Data;
-        public readonly int TransmissionId;
-        public readonly Transceiver Sender;
         public readonly double TimeSent;
         public readonly double TimeReceived;
         public readonly bool IsFirstArrival;
 
         public AcousticPacket(
             byte[] data,
-            int transmissionId,
-            Transceiver sender,
             double timeSent,
             double timeReceived,
             bool isFirstArrival)
         {
             Data = data;
-            TransmissionId = transmissionId;
-            Sender = sender;
             TimeSent = timeSent;
             TimeReceived = timeReceived;
             IsFirstArrival = isFirstArrival;
@@ -42,8 +36,6 @@ namespace VehicleComponents.Acoustics
         /// </summary>
         public static List<AcousticPacket> ArrivalsOf(
             byte[] data,
-            int transmissionId,
-            Transceiver sender,
             double timeSent,
             IReadOnlyList<float> pathDelaysS)
         {
@@ -55,8 +47,6 @@ namespace VehicleComponents.Acoustics
             {
                 arrivals.Add(new AcousticPacket(
                     data,
-                    transmissionId,
-                    sender,
                     timeSent,
                     timeSent + delaysInArrivalOrder[i],
                     i == 0));

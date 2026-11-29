@@ -79,16 +79,6 @@ namespace VehicleComponents.Acoustics
         // Every arrival goes to every listener: direct path and echoes alike, each marked IsFirstArrival or not.
         // A modem keeps only first arrivals; echoes stay available to anything that wants the multipath.
         public event Action<AcousticPacket> PacketArrived;
-
-        // Shared by all transceivers so an id names one transmission in the whole scene.
-        static int nextTransmissionId;
-
-        // Without a domain reload between plays (fast enter play mode), statics survive; start each play at 0.
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetTransmissionIds()
-        {
-            nextTransmissionId = 0;
-        }
         
 
         public void SetSoundVelocity(float vel)
@@ -105,12 +95,22 @@ namespace VehicleComponents.Acoustics
             if(TerrainGO == null)
             {
                 Debug.LogWarning("Terrain game object not set, trying to find one myself...");
-                TerrainGO = FindFirstObjectByType<Terrain>().gameObject;
+                var terrain = FindFirstObjectByType<Terrain>();
+                if(terrain != null) TerrainGO = terrain.gameObject;
             }
-            terrainColliderID = TerrainGO.GetComponent<Collider>().GetInstanceID();
-            if(terrainColliderID == 0)
+            // The vehicle prefabs carry an active transceiver, so it must survive scenes without terrain.
+            // terrainColliderID stays 0 there, which no collider has, so bottom echoes never happen.
+            if(TerrainGO == null)
             {
-                Debug.LogWarning("Terrain collider ID is 0, something is wrong!");
+                Debug.LogWarning($"[{name}] No terrain in the scene, so no bottom echoes.");
+            }
+            else
+            {
+                terrainColliderID = TerrainGO.GetComponent<Collider>().GetInstanceID();
+                if(terrainColliderID == 0)
+                {
+                    Debug.LogWarning("Terrain collider ID is 0, something is wrong!");
+                }
             }
 
             Icosphere.Create(gameObject, BottomFiringResolution);
@@ -434,7 +434,6 @@ namespace VehicleComponents.Acoustics
                 if(selfDepth < 0) return; // not in water
             }
 
-            int transmissionId = nextTransmissionId++;
             double timeSent = Clock.NowTimeInSeconds;
 
             // TODO this could be parallelized
@@ -494,7 +493,7 @@ namespace VehicleComponents.Acoustics
                     AddBottomEchoDelays(tx, delaysS);
                 }
 
-                foreach(var packet in AcousticPacket.ArrivalsOf(data, transmissionId, this, timeSent, delaysS))
+                foreach(var packet in AcousticPacket.ArrivalsOf(data, timeSent, delaysS))
                 {
                     StartCoroutine(DeliverOnArrival(packet, tx));
                 }

@@ -437,14 +437,13 @@ GameObject:
   - component: {fileID: 5413432037732142865}
   - component: {fileID: 1720671043806470250}
   - component: {fileID: 7815220142831907080}
-  - component: {fileID: 4138280809679271631}
   m_Layer: 0
   m_Name: AcousticTransceiver
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 0
+  m_IsActive: 1
 --- !u!4 &1746381733320680528
 Transform:
   m_ObjectHideFlags: 0
@@ -522,27 +521,10 @@ MonoBehaviour:
   m_GameObject: {fileID: 988950811040270384}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 016dbd8ae71b408d6a4f4b8ebf74c512, type: 3}
+  m_Script: {fileID: 11500000, guid: f12d5c5b978d95eeb9921c615e103ecb, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: 
-  topic: acoustic/write
-  NotARobot: 0
---- !u!114 &4138280809679271631
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 988950811040270384}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: dbf2f27e10a9f2e2996e03f78016f077, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  topic: acoustic/read
-  NotARobot: 0
-  frequency: 10
-  ignoreSensorState: 0
+  m_EditorClassIdentifier: SMARC.SMARCAssets::ROS.SuccorfishModem_PubSub
+  TeensyFrontEnd: 1
 --- !u!1 &999663048718277597
 GameObject:
   m_ObjectHideFlags: 0
