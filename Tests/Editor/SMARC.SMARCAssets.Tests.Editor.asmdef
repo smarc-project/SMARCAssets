@@ -4,6 +4,7 @@
     "references": [
         "SMARC.SMARCAssets",
         "Unity.Robotics.ROSTCPConnector.MessageGeneration",
+        "Unity.Robotics.UrdfImporter",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

@@ -1,10 +1,12 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
+using Unity.Robotics.UrdfImporter;
 using ROS;
+using ROS.Core;
+using VehicleComponents;
 using VehicleComponents.Acoustics;
 
 namespace SmarcAssetsTests
@@ -13,21 +15,7 @@ namespace SmarcAssetsTests
     // they are exercised by the sim run with the serial_ping_pkg nodes.
     public class SuccorfishModemPubSubTests
     {
-        static Queue<byte[]> Outbox(params string[] frames) =>
-            new Queue<byte[]>(frames.Select(AsciiBytes.FromString));
-
-        static string[] Texts(List<byte[]> frames) => frames.Select(AsciiBytes.ToText).ToArray();
-
-        [Test]
-        public void TravelTimeWaitsOneStepAfterItsBroadcast()
-        {
-            var outbox = Outbox("$B16", "#B04216T01|0000|P|hello", "#I123457", "#B04305other", "#E,I,PARSE");
-
-            Assert.That(Texts(SuccorfishModem_PubSub.TakeFramesForThisStep(outbox)), Is.EqualTo(new[] { "$B16", "#B04216T01|0000|P|hello" }));
-            Assert.That(Texts(SuccorfishModem_PubSub.TakeFramesForThisStep(outbox)), Is.EqualTo(new[] { "#I123457", "#B04305other" }));
-            Assert.That(Texts(SuccorfishModem_PubSub.TakeFramesForThisStep(outbox)), Is.EqualTo(new[] { "#E,I,PARSE" }));
-            Assert.That(SuccorfishModem_PubSub.TakeFramesForThisStep(outbox), Is.Empty);
-        }
+        const string PrefabDir = "Packages/com.smarc.assets/Runtime/Prefabs/";
 
         [Test]
         public void BinaryDataFramesAreBytesOnly()
@@ -94,7 +82,7 @@ namespace SmarcAssetsTests
         [TestCase("Components/SAMActuators.prefab", false)]
         public void VehiclePrefabsCarryAnActiveModem(string prefab, bool teensyFrontEnd)
         {
-            var root = AssetDatabase.LoadAssetAtPath<GameObject>("Packages/com.smarc.assets/Runtime/Prefabs/" + prefab);
+            var root = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabDir + prefab);
             Assert.That(root, Is.Not.Null);
             var acoustic = root.GetComponentsInChildren<Transform>(true).Single(t => t.name == "AcousticTransceiver").gameObject;
 
@@ -149,6 +137,34 @@ namespace SmarcAssetsTests
             var reply = new SuccorfishModem_PubSub.PendingReply("#A007", 1.0);
             reply.Abandon();
             Assert.That(reply.Response.Result.success, Is.False);
+        }
+
+        // serial_ping_interfaces Links.MODEM_LINK: the frame the OWTT leader places its own modem at.
+        const string ModemLink = "modem_link";
+
+        [TestCase("lolo_auv_v1.prefab")]
+        [TestCase("FloatsamUSV.prefab")]
+        [TestCase("sam_auv_v1.prefab")]
+        public void ModemSitsOnAPublishedModemLink(string prefab)
+        {
+            var root = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabDir + prefab);
+            var transforms = root.GetComponentsInChildren<Transform>(true);
+            var modemLink = transforms.Single(t => t.name == ModemLink);
+            var acoustic = transforms.Single(t => t.name == "AcousticTransceiver");
+
+            // A UrdfLink child of base_link is what ROSTransformTreePublisher puts in tf.
+            Assert.That(modemLink.parent.name, Is.EqualTo("base_link"));
+            Assert.That(modemLink.GetComponent<UrdfLink>(), Is.Not.Null);
+            // The transceiver snaps onto that link at start, so the frame and the modem are one place.
+            Assert.That(acoustic.GetComponent<LinkAttachment>().linkName, Is.EqualTo(ModemLink));
+        }
+
+        [TestCase("smarc/latlon")]
+        [TestCase("smarc/battery_percent")]
+        public void FloatsamPublishesLatlonAndBatteryOnce(string topic)
+        {
+            var root = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabDir + "FloatsamUSV.prefab");
+            Assert.That(root.GetComponentsInChildren<ROSBehaviour>(true).Count(b => b.topic == topic), Is.EqualTo(1));
         }
 
         [Test]

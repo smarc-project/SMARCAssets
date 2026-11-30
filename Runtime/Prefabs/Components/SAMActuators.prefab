@@ -793,7 +793,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9cc224755f938807d9f9ef16cbb86d5b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  linkName: base_link
+  linkName: modem_link
   retryUntilSuccess: 1
   rotateForROSCamera: 0
   roll: 0

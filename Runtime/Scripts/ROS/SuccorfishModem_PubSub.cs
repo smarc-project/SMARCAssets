@@ -49,7 +49,8 @@ namespace ROS
         ROSConnection rosCon;
         string rxTopic, rxBytesTopic, connectedTopic, txTopic, txBytesTopic;
 
-        // Host frames wait here for FixedUpdate; see TakeFramesForThisStep for why not all at once.
+        // Host frames wait here and go out in order at the next FixedUpdate. A node pairs each #I with the
+        // #B before it, and both travel on rx_bytes, so one topic keeps them in order.
         readonly Queue<byte[]> outbox = new Queue<byte[]>();
         // The driver's tx session: while a send_command waits for its reply, every later write waits behind it.
         readonly Queue<QueuedWrite> waitingWrites = new Queue<QueuedWrite>();
@@ -163,7 +164,7 @@ namespace ROS
             double nowS = Clock.NowTimeInSeconds;
             Handle(modem.AdvanceTo(nowS));
 
-            foreach(var frame in TakeFramesForThisStep(outbox)) PublishFrame(frame);
+            while(outbox.Count > 0) PublishFrame(outbox.Dequeue());
 
             // Timeouts run on sim time: the replies they wait for come from the sim, paused or not.
             activeReply?.ExpireAt(nowS);
@@ -189,24 +190,6 @@ namespace ROS
             rosCon.Publish(rxBytesTopic, new SerialFrameMsg(stamp, frame));
             if(line == null) return;
             rosCon.Publish(rxTopic, new SerialLineMsg(stamp, line));
-        }
-
-        /// <summary>
-        /// Dequeues the frames to publish this step from the front of the outbox: everything up to and
-        /// including the first #B/#U; the rest waits a step. A node pairs each #I on rx with the latest #B,
-        /// which it may read from rx_bytes, and two topics keep no order between them. A step apart makes
-        /// the #B usually arrive first; it does not guarantee it (several fixed steps can run in one frame).
-        /// </summary>
-        internal static List<byte[]> TakeFramesForThisStep(Queue<byte[]> outbox)
-        {
-            var frames = new List<byte[]>();
-            while(outbox.Count > 0)
-            {
-                var frame = outbox.Dequeue();
-                frames.Add(frame);
-                if(Nm3Modem.TryDataFrameLayout(frame, out _, out _)) break;
-            }
-            return frames;
         }
 
         /// <summary>
