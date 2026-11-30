@@ -2628,6 +2628,10 @@ MonoBehaviour:
   topic: smarc/odom
   NotARobot: 0
   frequency: 10
+  positionSigma_m: 0.03
+  orientationSigma_rad: 0.01
+  linearVelocitySigma_mps: 0.05
+  angularVelocitySigma_radps: 0.01
 --- !u!114 &8441304177813161105
 MonoBehaviour:
   m_ObjectHideFlags: 0

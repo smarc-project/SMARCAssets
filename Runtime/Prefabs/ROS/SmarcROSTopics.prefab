@@ -81,6 +81,10 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   topic: smarc/odom
   frequency: 10
+  positionSigma_m: 0.03
+  orientationSigma_rad: 0.01
+  linearVelocitySigma_mps: 0.05
+  angularVelocitySigma_radps: 0.01
 --- !u!114 &476188594100315980
 MonoBehaviour:
   m_ObjectHideFlags: 0
