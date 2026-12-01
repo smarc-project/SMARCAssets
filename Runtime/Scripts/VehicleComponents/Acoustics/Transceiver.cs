@@ -72,10 +72,6 @@ namespace VehicleComponents.Acoustics
         public GameObject SelfRobotGO {get; private set;}
 
 
-        // cant send a million things
-        // in one tick, so we queue them up
-        Queue<byte[]> sendQueue;
-
         // Every arrival goes to every listener: direct path and echoes alike, each marked IsFirstArrival or not.
         // A modem keeps only first arrivals; echoes stay available to anything that wants the multipath.
         public event Action<AcousticPacket> PacketArrived;
@@ -117,8 +113,6 @@ namespace VehicleComponents.Acoustics
             // because the icosphre creates 0-centered sphere, we can use the verts as vectors
             entireSphereVecs = GetComponent<MeshFilter>().mesh.vertices;
             FilterCompleteSphere();
-
-            sendQueue = new Queue<byte[]>();
 
             SelfRobotGO = Utils.FindParentWithTag(gameObject, "robot", false);
         }
@@ -449,7 +443,7 @@ namespace VehicleComponents.Acoustics
             }
         }
         
-        void Broadcast(byte[] data)
+        void Broadcast(byte[] data, double timeSent)
         {
             if(!WorkInAir)
             {
@@ -458,8 +452,6 @@ namespace VehicleComponents.Acoustics
                 float selfDepth = selfWaterSurfaceLevel - transform.position.y;
                 if(selfDepth < 0) return; // not in water
             }
-
-            double timeSent = Clock.NowTimeInSeconds;
 
             // TODO this could be parallelized
             foreach(Transceiver tx in allTransceivers)
@@ -540,23 +532,18 @@ namespace VehicleComponents.Acoustics
         {
             if(testBroadcast)
             {
-                Write(AsciiBytes.FromString("Test broadcast from " + name));
+                Write(AsciiBytes.FromString("Test broadcast from " + name), Clock.NowTimeInSeconds);
                 testBroadcast = false;
-            }
-            // TODO tie this to some frequency as well.
-            // modems usually have a limit, as a function of
-            // data size
-            if(sendQueue.Count > 0)
-            {
-                Broadcast(sendQueue.Dequeue());
             }
         }
 
-        public void Write(byte[] data)
+        // data goes on the water as sent at timeSent, the sim time the modem handed it over.
+        // Waiting for a later FixedUpdate sends it up to one slow frame late, and a ping's ticks
+        // do not count that wait.
+        public void Write(byte[] data, double timeSent)
         {
-            // TODO limit size? split?
-            // A copy, so the caller can reuse its buffer while this one waits in the queue and travels.
-            sendQueue.Enqueue((byte[])data.Clone());
+            // A copy, so the caller can reuse its buffer while this one travels.
+            Broadcast((byte[])data.Clone(), timeSent);
         }
     }
 }

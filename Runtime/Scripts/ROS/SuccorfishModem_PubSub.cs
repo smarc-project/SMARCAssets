@@ -49,9 +49,24 @@ namespace ROS
         ROSConnection rosCon;
         string rxTopic, rxBytesTopic, connectedTopic, txTopic, txBytesTopic;
 
+        // One host line and the sim time it happened. The outbox drains at the next FixedUpdate, which on a
+        // slow frame is later than the acoustic arrival: stamping that wake-up makes an #R look late while
+        // its ticks still say the geometric travel, and the follower drops it. TimeS is the modem's time.
+        readonly struct TimedHostFrame
+        {
+            public readonly byte[] Bytes;
+            public readonly double TimeS;
+
+            public TimedHostFrame(byte[] bytes, double timeS)
+            {
+                Bytes = bytes;
+                TimeS = timeS;
+            }
+        }
+
         // Host frames wait here and go out in order at the next FixedUpdate. A node pairs each #I with the
         // #B before it, and both travel on rx_bytes, so one topic keeps them in order.
-        readonly Queue<byte[]> outbox = new Queue<byte[]>();
+        readonly Queue<TimedHostFrame> outbox = new Queue<TimedHostFrame>();
         // The driver's tx session: while a send_command waits for its reply, every later write waits behind it.
         readonly Queue<QueuedWrite> waitingWrites = new Queue<QueuedWrite>();
         PendingReply activeReply;
@@ -110,7 +125,9 @@ namespace ROS
         {
             // A modem decodes the first arrival of a transmission; its echoes are noise to it.
             if(!packet.IsFirstArrival) return;
-            Handle(modem.ReceivePacket(packet.TimeSent, packet.TimeReceived, packet.Data));
+            // The line exists when the packet arrives. The coroutine that delivered it may have woken a
+            // frame later; the stamp stays the arrival, which is what the ticks were counted from.
+            Handle(modem.ReceivePacket(packet.TimeSent, packet.TimeReceived, packet.Data), packet.TimeReceived);
         }
 
         Task<SendCommandResponse> SendCommand(SendCommandRequest request)
@@ -148,21 +165,21 @@ namespace ROS
                     activeReply = write.Reply;
                     activeReply.IgnoreFramesAlreadyQueued(outbox.Count);
                 }
-                Handle(modem.ReceiveCommand(nowS, write.Command));
+                Handle(modem.ReceiveCommand(nowS, write.Command), nowS);
                 write.Reply?.StartAt(nowS);
             }
         }
 
-        void Handle(ModemOutput output)
+        void Handle(ModemOutput output, double timeS)
         {
-            foreach(var packet in output.Packets) transceiver.Write(packet);
-            foreach(var frame in output.HostFrames) outbox.Enqueue(frame);
+            foreach(var packet in output.Packets) transceiver.Write(packet, timeS);
+            foreach(var frame in output.HostFrames) outbox.Enqueue(new TimedHostFrame(frame, timeS));
         }
 
         void FixedUpdate()
         {
             double nowS = Clock.NowTimeInSeconds;
-            Handle(modem.AdvanceTo(nowS));
+            Handle(modem.AdvanceTo(nowS), nowS);
 
             while(outbox.Count > 0) PublishFrame(outbox.Dequeue());
 
@@ -178,16 +195,16 @@ namespace ROS
             }
         }
 
-        void PublishFrame(byte[] frame)
+        void PublishFrame(TimedHostFrame frame)
         {
-            string line = PrintableLine(frame);
+            string line = PrintableLine(frame.Bytes);
             // Every frame, published or not, so the reply's count of frames from before its write stays right.
             activeReply?.SeeFrame(line);
             // The driver drops a blank line entirely; only a data frame goes out as bytes without text.
-            if(line == null && !Nm3Modem.TryDataFrameLayout(frame, out _, out _)) return;
+            if(line == null && !Nm3Modem.TryDataFrameLayout(frame.Bytes, out _, out _)) return;
 
-            var stamp = new TimeStamp(Clock.NowTimeInSeconds);
-            rosCon.Publish(rxBytesTopic, new SerialFrameMsg(stamp, frame));
+            var stamp = new TimeStamp(frame.TimeS);
+            rosCon.Publish(rxBytesTopic, new SerialFrameMsg(stamp, frame.Bytes));
             if(line == null) return;
             rosCon.Publish(rxTopic, new SerialLineMsg(stamp, line));
         }
