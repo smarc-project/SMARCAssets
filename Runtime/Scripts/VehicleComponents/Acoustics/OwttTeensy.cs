@@ -52,6 +52,9 @@ namespace VehicleComponents.Acoustics
         long? epoch;
         bool txScheduled;
         long nextTxEpoch;
+        // The first transmitter keys a UTC second at most once. The second already
+        // underway when it is configured is not keyed late.
+        long? keyedEpoch;
         int txSequence;
 
         // Latest host payloads. Telemetry ($K) wins over GPS ($G) when both are fresh, as on the board.
@@ -142,14 +145,23 @@ namespace VehicleComponents.Acoustics
             if(nowEpoch <= epoch) return output;
 
             // A sim step longer than a second crosses several edges. The board counts them all at once
-            // and transmits once, the same as after a holdover gap.
+            // and transmits once, the same as after a holdover gap. A key second that the jump
+            // landed past is dropped, not sent late.
             epoch = nowEpoch;
             ExpireStalePayloads();
-            if(config.Mode != TeensyMode.Transmitter || !txScheduled || epoch < nextTxEpoch) return output;
+            if(config.Mode != TeensyMode.Transmitter) return output;
 
-            // The first transmitter keeps its own beat; a follower waits to hear its predecessor again.
-            if(IsFirstTransmitter) nextTxEpoch = epoch.Value + config.PeriodEpochs;
-            else txScheduled = false;
+            // The first leader keys only on seconds that are a multiple of its period, as the
+            // board does on the UTC second. A follower waits to hear its predecessor again.
+            if(IsFirstTransmitter)
+            {
+                if(epoch.Value % config.PeriodEpochs != 0 || keyedEpoch == epoch) return output;
+                keyedEpoch = epoch;
+                TransmitStoredPayload(nowS, output);
+                return output;
+            }
+            if(!txScheduled || epoch < nextTxEpoch) return output;
+            txScheduled = false;
             TransmitStoredPayload(nowS, output);
             return output;
         }
@@ -219,11 +231,11 @@ namespace VehicleComponents.Acoustics
         {
             config = applied;
             txScheduled = false;
-            // The first transmitter starts on the next PPS; a follower starts when it hears its predecessor.
+            // The first transmitter keys on its UTC seconds from here on, not the second
+            // already in progress. A follower starts when it hears its predecessor.
             if(config.Mode == TeensyMode.Transmitter && IsFirstTransmitter)
             {
-                nextTxEpoch = epoch.Value + 1;
-                txScheduled = true;
+                keyedEpoch = epoch;
             }
 
             string own = $"{config.OwnAddress:D3}";

@@ -63,18 +63,23 @@ namespace SmarcAssetsTests
         [Test]
         public void LeaderSendsEnvelopedTelemetryOnItsPeriod()
         {
+            // Period 2 keys on even seconds. Configured at 0.5, so second 0 is already
+            // underway and is not keyed late. The pose has to arrive in the epoch
+            // before the key: one stored at 0.6 is stale by second 2.
             var leader = Configured("$Y042T0002s", 0.5);
-            Command(leader, 0.6, "$K05hello");
+            Command(leader, 0.6, "$K05stale");
+            Assert.That(leader.AdvanceTo(1.0).Packets, Is.Empty, "odd seconds are not keys");
 
-            var first = leader.AdvanceTo(1.0);
+            Command(leader, 1.8, "$K05hello");
+            var first = leader.AdvanceTo(2.0);
             Assert.That(HostLines(first), Is.EqualTo(new[] { "$B16" }), "the NM3 acknowledges the scheduled $B");
-            Assert.That(AsciiBytes.ToText(first.Packets.Single()), Is.EqualTo("B042T01|0000|P|hello"));
+            Assert.That(AsciiBytes.ToText(first.Packets.Single()), Is.EqualTo("B042T02|0000|P|hello"));
 
-            Command(leader, 1.5, "$K05hello");
-            Assert.That(leader.AdvanceTo(2.0).Packets, Is.Empty, "period is two epochs");
-            Command(leader, 2.5, "$K05hello");
-            var second = leader.AdvanceTo(3.02);
-            Assert.That(AsciiBytes.ToText(second.Packets.Single()), Is.EqualTo("B042T03|0001|P|hello"));
+            Command(leader, 2.5, "$K05early");
+            Assert.That(leader.AdvanceTo(3.0).Packets, Is.Empty, "odd seconds are not keys");
+            Command(leader, 3.8, "$K05hello");
+            var second = leader.AdvanceTo(4.02);
+            Assert.That(AsciiBytes.ToText(second.Packets.Single()), Is.EqualTo("B042T04|0001|P|hello"));
         }
 
         [Test]
