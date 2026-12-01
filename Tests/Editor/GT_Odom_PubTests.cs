@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Linq;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
@@ -96,8 +95,8 @@ namespace SmarcAssetsTests
         [Test]
         public void GaussMarkovStepForgetsItselfAndSettlesAtTheSigma()
         {
-            // One step with no time keeps a draw of the sigma. A long step forgets the old error.
-            Assert.That(GT_Odom_Pub.GaussMarkovStep(10f, 2f, 30f, 0f, 0.5f), Is.EqualTo(1f).Within(1e-5));
+            // No time has passed, so the error stays. A zero sigma clears it. A real step forgets the old one.
+            Assert.That(GT_Odom_Pub.GaussMarkovStep(10f, 2f, 30f, 0f, 0.5f), Is.EqualTo(10f).Within(1e-5));
             Assert.That(GT_Odom_Pub.GaussMarkovStep(10f, 0f, 30f, 1f, 0.5f), Is.EqualTo(0f).Within(1e-5));
             float kept = Mathf.Exp(-1f / 30f);
             float expected = kept * 10f + 2f * Mathf.Sqrt(1f - kept * kept) * 0.5f;
@@ -109,15 +108,24 @@ namespace SmarcAssetsTests
         {
             // SmarcROSTopics carries smarc/odom for most vehicles; evolo, M350 and FC30 have their own.
             var publishers = ShippedPublishersOn("smarc/odom");
-            Assert.That(publishers.Count, Is.GreaterThanOrEqualTo(4));
-
-            foreach (var (path, pub) in publishers)
+            try
             {
-                var odom = new OdometryMsg();
-                pub.FillCovarianceDiagonals(odom);
-                // Horizontal accuracy as a consumer reads it from x and y.
-                double hAcc = System.Math.Sqrt(odom.pose.covariance[0] + odom.pose.covariance[7]);
-                Assert.That(hAcc, Is.InRange(0.02, 0.1), path);
+                Assert.That(publishers.Count, Is.GreaterThanOrEqualTo(4));
+
+                foreach (var (path, pub) in publishers)
+                {
+                    Assert.That(pub.fix, Is.EqualTo(GnssFix.RtkFixed), path);
+                    Assert.That(pub.reportCovariance, Is.True, path);
+                    Assert.That(pub.addNoise, Is.False, path);
+                    var odom = new OdometryMsg();
+                    pub.FillCovarianceDiagonals(odom);
+                    AssertDiagonal(odom.pose.covariance, 0.0004, 0.0004, 0.0009, 2.5e-5, path);
+                    AssertDiagonal(odom.twist.covariance, 0.0009, 0.0009, 0.0009, 2.5e-5, path);
+                }
+            }
+            finally
+            {
+                DestroyInstances(publishers);
             }
         }
 
@@ -126,26 +134,56 @@ namespace SmarcAssetsTests
         {
             // odom_gt is the exact state for debugging and claims no accuracy (FloatsamUSV, BlueROV2_Heavy).
             var publishers = ShippedPublishersOn("odom_gt");
-            Assert.That(publishers.Count, Is.GreaterThanOrEqualTo(2));
-
-            foreach (var (path, pub) in publishers)
+            try
             {
-                var odom = new OdometryMsg();
-                pub.FillCovarianceDiagonals(odom);
-                AssertDiagonal(odom.pose.covariance, 0.0, 0.0, 0.0, 0.0, path);
-                AssertDiagonal(odom.twist.covariance, 0.0, 0.0, 0.0, 0.0, path);
+                Assert.That(publishers.Count, Is.GreaterThanOrEqualTo(2));
+
+                foreach (var (path, pub) in publishers)
+                {
+                    var odom = new OdometryMsg();
+                    pub.FillCovarianceDiagonals(odom);
+                    AssertDiagonal(odom.pose.covariance, 0.0, 0.0, 0.0, 0.0, path);
+                    AssertDiagonal(odom.twist.covariance, 0.0, 0.0, 0.0, 0.0, path);
+                }
+            }
+            finally
+            {
+                DestroyInstances(publishers);
             }
         }
 
         static List<(string path, GT_Odom_Pub pub)> ShippedPublishersOn(string topic)
         {
-            return AssetDatabase.FindAssets("t:Prefab", new[] { "Packages/com.smarc.assets/Runtime/Prefabs" })
-                .Select(AssetDatabase.GUIDToAssetPath)
-                .SelectMany(path => AssetDatabase.LoadAssetAtPath<GameObject>(path)
-                    .GetComponentsInChildren<GT_Odom_Pub>(true)
-                    .Where(pub => pub.topic == topic)
-                    .Select(pub => (path, pub)))
-                .ToList();
+            // A copy, not the asset. FillCovarianceDiagonals writes the sigma fields, and that must not land in the prefab.
+            var found = new List<(string path, GT_Odom_Pub pub)>();
+            foreach (string guid in AssetDatabase.FindAssets("t:Prefab", new[] { "Packages/com.smarc.assets/Runtime/Prefabs" }))
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                var asset = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                if (asset == null) continue;
+                bool publishesTopic = false;
+                foreach (var onAsset in asset.GetComponentsInChildren<GT_Odom_Pub>(true))
+                {
+                    if (onAsset.topic == topic) publishesTopic = true;
+                }
+                if (!publishesTopic) continue;
+                var instance = Object.Instantiate(asset);
+                foreach (var pub in instance.GetComponentsInChildren<GT_Odom_Pub>(true))
+                {
+                    if (pub.topic == topic) found.Add((path, pub));
+                }
+            }
+            return found;
+        }
+
+        static void DestroyInstances(List<(string path, GT_Odom_Pub pub)> publishers)
+        {
+            var roots = new HashSet<GameObject>();
+            foreach (var (_, pub) in publishers)
+            {
+                if (pub != null) roots.Add(pub.transform.root.gameObject);
+            }
+            foreach (var root in roots) Object.DestroyImmediate(root);
         }
 
         static void AssertDiagonal(

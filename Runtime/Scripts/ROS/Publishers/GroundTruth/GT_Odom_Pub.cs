@@ -4,6 +4,7 @@ using ROS.Core;
 using Force;
 using RosMessageTypes.Nav;
 using Unity.Robotics.ROSTCPConnector.ROSGeometry;
+using NormalDistribution = DefaultNamespace.NormalDistribution;
 
 
 namespace ROS.Publishers.GroundTruth
@@ -76,6 +77,8 @@ namespace ROS.Publishers.GroundTruth
         Vector3 orientationErrorRad;
         double noiseTimeS = double.NaN;
         bool noiseSeeded;
+        GnssFix noiseFix;
+        readonly NormalDistribution unitGaussian = new NormalDistribution(0.0, 1.0);
 
         void OnValidate()
         {
@@ -165,7 +168,9 @@ namespace ROS.Publishers.GroundTruth
         internal static float GaussMarkovStep(float state, float sigma, float tauS, float dtS, float unitGaussian)
         {
             if (sigma <= 0f) return 0f;
-            if (tauS <= 0f || dtS <= 0f) return sigma * unitGaussian;
+            if (tauS <= 0f) return sigma * unitGaussian;
+            // A stalled clock keeps the error. A new draw is the caller's job.
+            if (dtS <= 0f) return state;
             float keep = Mathf.Exp(-dtS / tauS);
             return keep * state + sigma * Mathf.Sqrt(1f - keep * keep) * unitGaussian;
         }
@@ -192,8 +197,13 @@ namespace ROS.Publishers.GroundTruth
         {
             float dt = double.IsNaN(noiseTimeS) ? 0f : Mathf.Max(0f, (float)(nowS - noiseTimeS));
             noiseTimeS = nowS;
-            // A new fix starts from its own error, instead of waiting out the old one.
-            if (!noiseSeeded || dt <= 0f)
+            // A new fix starts from its own error. The covariance has already snapped to the new sigma.
+            if (fix != noiseFix)
+            {
+                noiseSeeded = false;
+                noiseFix = fix;
+            }
+            if (!noiseSeeded)
             {
                 positionErrorM = new Vector3(
                     horizontalSigma_m * UnitGaussian(), horizontalSigma_m * UnitGaussian(), verticalSigma_m * UnitGaussian());
@@ -201,6 +211,8 @@ namespace ROS.Publishers.GroundTruth
                 noiseSeeded = true;
                 return;
             }
+            // A stalled clock keeps the error it already has.
+            if (dt <= 0f) return;
             positionErrorM = new Vector3(
                 GaussMarkovStep(positionErrorM.x, horizontalSigma_m, correlationTime_s, dt, UnitGaussian()),
                 GaussMarkovStep(positionErrorM.y, horizontalSigma_m, correlationTime_s, dt, UnitGaussian()),
@@ -211,12 +223,9 @@ namespace ROS.Publishers.GroundTruth
                 GaussMarkovStep(orientationErrorRad.z, orientationSigma_rad, correlationTime_s, dt, UnitGaussian()));
         }
 
-        static float UnitGaussian()
+        float UnitGaussian()
         {
-            // Box-Muller. The two uniforms must not be 0, or the log is undefined.
-            float u1 = Mathf.Max(1e-6f, Random.value);
-            float u2 = Random.value;
-            return Mathf.Sqrt(-2f * Mathf.Log(u1)) * Mathf.Cos(2f * Mathf.PI * u2);
+            return (float)unitGaussian.Sample();
         }
 
         static void SetDiagonal(double[] covariance, float xSigma, float ySigma, float zSigma, float angularSigma)
