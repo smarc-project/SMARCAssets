@@ -74,7 +74,7 @@ namespace ROS.Publishers.GroundTruth
         MixedBody body;
         Vector3 positionErrorM;
         Vector3 orientationErrorRad;
-        float noiseTimeS = float.NaN;
+        double noiseTimeS = double.NaN;
         bool noiseSeeded;
 
         void OnValidate()
@@ -123,6 +123,7 @@ namespace ROS.Publishers.GroundTruth
             {
                 positionErrorM = Vector3.zero;
                 orientationErrorRad = Vector3.zero;
+                noiseTimeS = double.NaN;
                 noiseSeeded = false;
             }
             ROSMsg.pose.pose.position = position;
@@ -187,9 +188,9 @@ namespace ROS.Publishers.GroundTruth
             angularVelocitySigma_radps = preset.AngularVelocityRadps;
         }
 
-        void StepNoise(float nowS)
+        void StepNoise(double nowS)
         {
-            float dt = float.IsNaN(noiseTimeS) ? 0f : Mathf.Max(0f, nowS - noiseTimeS);
+            float dt = double.IsNaN(noiseTimeS) ? 0f : Mathf.Max(0f, (float)(nowS - noiseTimeS));
             noiseTimeS = nowS;
             // A new fix starts from its own error, instead of waiting out the old one.
             if (!noiseSeeded || dt <= 0f)
