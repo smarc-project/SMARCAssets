@@ -4198,10 +4198,15 @@ MonoBehaviour:
   topic: smarc/odom
   NotARobot: 0
   frequency: 10
-  positionSigma_m: 0.03
-  orientationSigma_rad: 0.01
-  linearVelocitySigma_mps: 0.05
-  angularVelocitySigma_radps: 0.01
+  reportCovariance: 1
+  fix: 4
+  addNoise: 0
+  correlationTime_s: 30
+  horizontalSigma_m: 0.02
+  verticalSigma_m: 0.03
+  orientationSigma_rad: 0.005
+  linearVelocitySigma_mps: 0.03
+  angularVelocitySigma_radps: 0.005
 --- !u!114 &2925128470305089804
 MonoBehaviour:
   m_ObjectHideFlags: 0

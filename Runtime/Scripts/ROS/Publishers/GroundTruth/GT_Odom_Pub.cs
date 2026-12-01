@@ -8,28 +8,80 @@ using Unity.Robotics.ROSTCPConnector.ROSGeometry;
 
 namespace ROS.Publishers.GroundTruth
 {
+    // How good a surface GNSS fix this publisher should look like. Exact is the
+    // true pose. Custom keeps whatever sigmas are typed below. The others fill
+    // those sigmas from the presets, which are 1-sigma per axis.
+    enum GnssFix
+    {
+        Exact,
+        Gps,
+        Sbas,
+        RtkFloat,
+        RtkFixed,
+        Custom,
+    }
+
     [AddComponentMenu("Smarc/ROS/GT_Odom_Pub")]
     class GT_Odom_Pub : ROSPublisher<OdometryMsg>
     {
-        // Consumers read the covariance as how far to trust the pose, and an all-zero diagonal
-        // means unknown to them. odom_gt is the exact state for debugging and claims no accuracy,
-        // so it keeps the defaults of 0. The vehicle prefabs that publish smarc/odom claim an
-        // RTK-fixed GNSS and a good INS; raise those, also during play, to look like a float fix.
-        [Header("Claimed accuracy (1-sigma)")]
-        [Tooltip("Position standard deviation in metres, on x, y and z. 0.03 is an RTK fixed GNSS; a float fix is around 0.2 to 1.")]
+        // Consumers read a zero diagonal as "accuracy unknown". odom_gt leaves the
+        // box unticked. A vehicle's smarc/odom ticks it and picks a fix.
+        [Header("Covariance")]
+        [Tooltip("Write the sigmas below into the odometry covariance. Unticked, the diagonal stays zero, which readers treat as unknown.")]
+        public bool reportCovariance;
+
+        [Tooltip("Exact publishes the true pose. Custom uses the numbers below. The other fixes fill those numbers from a surface-GNSS preset.")]
+        public GnssFix fix = GnssFix.Exact;
+
+        [Header("Noise")]
+        [Tooltip("Add a slowly wandering error of the size claimed above. Unticked, the pose stays the truth even when a covariance is reported.")]
+        public bool addNoise;
+        [Tooltip("How long a position error takes to forget itself, in seconds. GNSS error stays put for tens of seconds; it is not a new draw every frame.")]
+        [Min(0.1f)]
+        public float correlationTime_s = 30f;
+
+        [Header("Sigmas (1-sigma). A preset overwrites these; Custom keeps edits.")]
+        [Tooltip("Horizontal position, metres, on x and on y.")]
         [Min(0f)]
-        public float positionSigma_m = 0f;
-        [Tooltip("Orientation standard deviation in radians, on roll, pitch and yaw.")]
+        public float horizontalSigma_m;
+        [Tooltip("Vertical position, metres.")]
         [Min(0f)]
-        public float orientationSigma_rad = 0f;
-        [Tooltip("Linear velocity standard deviation in m/s, on x, y and z.")]
+        public float verticalSigma_m;
+        [Tooltip("Orientation, radians, on roll, pitch and yaw.")]
         [Min(0f)]
-        public float linearVelocitySigma_mps = 0f;
-        [Tooltip("Angular velocity standard deviation in rad/s, on x, y and z.")]
+        public float orientationSigma_rad;
+        [Tooltip("Linear velocity, m/s, on x, y and z.")]
         [Min(0f)]
-        public float angularVelocitySigma_radps = 0f;
+        public float linearVelocitySigma_mps;
+        [Tooltip("Angular velocity, rad/s, on x, y and z.")]
+        [Min(0f)]
+        public float angularVelocitySigma_radps;
+
+        // Surface GNSS, open sky, one standard deviation per axis. Not a receiver's
+        // reported hAcc: a float fix can claim a decimetre while sitting metres off.
+        // GPS: a few metres (a 2004 kinematic standalone run was about 3 m per axis;
+        // a modern multi-constellation fix is a bit tighter, taken here as 2.5 m).
+        // SBAS: ESA quotes below 1 m; the same campaign's EGNOS run was 0.4–0.6 m
+        // horizontal and 1.2 m vertical.
+        // RTK float: an EGNOS note bounds the horizontal error by 1.5 m far from the
+        // base. A stick here sat 2 m off its fixed fix while reporting 0.1 m.
+        // RTK fixed: centimetres (about 2 cm horizontal, 3 cm vertical).
+        static readonly FixSigmas GpsSigmas = new FixSigmas(2.5f, 4f, 0.05f, 0.3f, 0.02f);
+        static readonly FixSigmas SbasSigmas = new FixSigmas(0.7f, 1.2f, 0.02f, 0.1f, 0.01f);
+        static readonly FixSigmas RtkFloatSigmas = new FixSigmas(1.5f, 2f, 0.02f, 0.1f, 0.01f);
+        static readonly FixSigmas RtkFixedSigmas = new FixSigmas(0.02f, 0.03f, 0.005f, 0.03f, 0.005f);
 
         MixedBody body;
+        Vector3 positionErrorM;
+        Vector3 orientationErrorRad;
+        float noiseTimeS = float.NaN;
+        bool noiseSeeded;
+
+        void OnValidate()
+        {
+            // The dropdown shows its numbers in the fields, including during play.
+            ApplyFix();
+        }
 
         protected override void InitPublisher()
         {
@@ -53,9 +105,28 @@ namespace ROS.Publishers.GroundTruth
 
         protected override void UpdateMessage()
         {
+            ApplyFix();
             ROSMsg.header.stamp = new TimeStamp(Clock.time);
-            ROSMsg.pose.pose.position = body.position.To<ENU>();
-            ROSMsg.pose.pose.orientation = body.rotation.To<ENU>();
+            var position = body.position.To<ENU>();
+            var orientation = body.rotation.To<ENU>();
+            if (addNoise)
+            {
+                StepNoise(Clock.time);
+                position.x += positionErrorM.x;
+                position.y += positionErrorM.y;
+                position.z += positionErrorM.z;
+                // The error is already in the pose frame (ENU). Left-multiply it there.
+                // A Unity Euler converted with To<ENU>() would remap those axes.
+                orientation = EnuRotation(orientationErrorRad) * orientation;
+            }
+            else
+            {
+                positionErrorM = Vector3.zero;
+                orientationErrorRad = Vector3.zero;
+                noiseSeeded = false;
+            }
+            ROSMsg.pose.pose.position = position;
+            ROSMsg.pose.pose.orientation = orientation;
 
             ROSMsg.twist.twist.linear = body.localVelocity.To<FLU>();
             var anvel = body.transform.InverseTransformVector(body.angularVelocity);
@@ -64,23 +135,116 @@ namespace ROS.Publishers.GroundTruth
             FillCovarianceDiagonals(ROSMsg);
         }
 
-        /// <summary>
-        /// Writes the variances (sigma squared) from the inspector fields on the diagonals of the
-        /// pose and twist covariances. Both are row-major 6x6 over (x, y, z, rot x, rot y, rot z),
-        /// so the diagonal is every 7th element. Off-diagonals are left as they are (zero).
-        /// </summary>
+        // Writes the claimed variances, or zeros when the covariance box is unticked.
+        // Pose and twist are row-major 6x6 over (x, y, z, rot x, rot y, rot z).
         internal void FillCovarianceDiagonals(OdometryMsg odom)
         {
-            SetDiagonal(odom.pose.covariance, positionSigma_m, orientationSigma_rad);
-            SetDiagonal(odom.twist.covariance, linearVelocitySigma_mps, angularVelocitySigma_radps);
+            ApplyFix();
+            if (!reportCovariance)
+            {
+                SetDiagonal(odom.pose.covariance, 0f, 0f, 0f, 0f);
+                SetDiagonal(odom.twist.covariance, 0f, 0f, 0f, 0f);
+                return;
+            }
+            SetDiagonal(odom.pose.covariance, horizontalSigma_m, horizontalSigma_m, verticalSigma_m, orientationSigma_rad);
+            SetDiagonal(odom.twist.covariance, linearVelocitySigma_mps, linearVelocitySigma_mps, linearVelocitySigma_mps, angularVelocitySigma_radps);
         }
 
-        static void SetDiagonal(double[] covariance, float linearSigma, float angularSigma)
+        // A rotation vector already in ENU, as a unit quaternion in that frame.
+        internal static Quaternion<ENU> EnuRotation(Vector3 radians)
         {
-            for (int axis = 0; axis < 3; axis++)
+            float angle = radians.magnitude;
+            if (angle < 1e-8f)
+                return new Quaternion<ENU>(0f, 0f, 0f, 1f);
+            float half = Mathf.Sin(angle * 0.5f) / angle;
+            return new Quaternion<ENU>(radians.x * half, radians.y * half, radians.z * half, Mathf.Cos(angle * 0.5f));
+        }
+
+        // One step of a Gauss-Markov error: it settles at `sigma` and forgets itself over `tauS`.
+        internal static float GaussMarkovStep(float state, float sigma, float tauS, float dtS, float unitGaussian)
+        {
+            if (sigma <= 0f) return 0f;
+            if (tauS <= 0f || dtS <= 0f) return sigma * unitGaussian;
+            float keep = Mathf.Exp(-dtS / tauS);
+            return keep * state + sigma * Mathf.Sqrt(1f - keep * keep) * unitGaussian;
+        }
+
+        void ApplyFix()
+        {
+            if (fix == GnssFix.Custom) return;
+            FixSigmas preset = fix switch
             {
-                covariance[axis * 7] = (double)linearSigma * linearSigma;
-                covariance[(axis + 3) * 7] = (double)angularSigma * angularSigma;
+                GnssFix.Gps => GpsSigmas,
+                GnssFix.Sbas => SbasSigmas,
+                GnssFix.RtkFloat => RtkFloatSigmas,
+                GnssFix.RtkFixed => RtkFixedSigmas,
+                _ => default,
+            };
+            horizontalSigma_m = preset.HorizontalM;
+            verticalSigma_m = preset.VerticalM;
+            orientationSigma_rad = preset.OrientationRad;
+            linearVelocitySigma_mps = preset.LinearVelocityMps;
+            angularVelocitySigma_radps = preset.AngularVelocityRadps;
+        }
+
+        void StepNoise(float nowS)
+        {
+            float dt = float.IsNaN(noiseTimeS) ? 0f : Mathf.Max(0f, nowS - noiseTimeS);
+            noiseTimeS = nowS;
+            // A new fix starts from its own error, instead of waiting out the old one.
+            if (!noiseSeeded || dt <= 0f)
+            {
+                positionErrorM = new Vector3(
+                    horizontalSigma_m * UnitGaussian(), horizontalSigma_m * UnitGaussian(), verticalSigma_m * UnitGaussian());
+                orientationErrorRad = orientationSigma_rad * new Vector3(UnitGaussian(), UnitGaussian(), UnitGaussian());
+                noiseSeeded = true;
+                return;
+            }
+            positionErrorM = new Vector3(
+                GaussMarkovStep(positionErrorM.x, horizontalSigma_m, correlationTime_s, dt, UnitGaussian()),
+                GaussMarkovStep(positionErrorM.y, horizontalSigma_m, correlationTime_s, dt, UnitGaussian()),
+                GaussMarkovStep(positionErrorM.z, verticalSigma_m, correlationTime_s, dt, UnitGaussian()));
+            orientationErrorRad = new Vector3(
+                GaussMarkovStep(orientationErrorRad.x, orientationSigma_rad, correlationTime_s, dt, UnitGaussian()),
+                GaussMarkovStep(orientationErrorRad.y, orientationSigma_rad, correlationTime_s, dt, UnitGaussian()),
+                GaussMarkovStep(orientationErrorRad.z, orientationSigma_rad, correlationTime_s, dt, UnitGaussian()));
+        }
+
+        static float UnitGaussian()
+        {
+            // Box-Muller. The two uniforms must not be 0, or the log is undefined.
+            float u1 = Mathf.Max(1e-6f, Random.value);
+            float u2 = Random.value;
+            return Mathf.Sqrt(-2f * Mathf.Log(u1)) * Mathf.Cos(2f * Mathf.PI * u2);
+        }
+
+        static void SetDiagonal(double[] covariance, float xSigma, float ySigma, float zSigma, float angularSigma)
+        {
+            for (int i = 0; i < covariance.Length; i++) covariance[i] = 0.0;
+            covariance[0] = (double)xSigma * xSigma;
+            covariance[7] = (double)ySigma * ySigma;
+            covariance[14] = (double)zSigma * zSigma;
+            double angularVariance = (double)angularSigma * angularSigma;
+            covariance[21] = angularVariance;
+            covariance[28] = angularVariance;
+            covariance[35] = angularVariance;
+        }
+
+        readonly struct FixSigmas
+        {
+            public readonly float HorizontalM;
+            public readonly float VerticalM;
+            public readonly float OrientationRad;
+            public readonly float LinearVelocityMps;
+            public readonly float AngularVelocityRadps;
+
+            public FixSigmas(float horizontalM, float verticalM, float orientationRad, float linearVelocityMps, float angularVelocityRadps)
+            {
+                HorizontalM = horizontalM;
+                VerticalM = verticalM;
+                OrientationRad = orientationRad;
+                LinearVelocityMps = linearVelocityMps;
+                AngularVelocityRadps = angularVelocityRadps;
             }
         }
     }
