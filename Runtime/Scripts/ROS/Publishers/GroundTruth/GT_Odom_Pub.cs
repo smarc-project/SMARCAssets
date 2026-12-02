@@ -79,6 +79,12 @@ namespace ROS.Publishers.GroundTruth
         bool noiseSeeded;
         GnssFix noiseFix;
         readonly NormalDistribution unitGaussian = new NormalDistribution(0.0, 1.0);
+        // One sample of the published pose per sim time. The transform tree reads it too.
+        double posedAtS = double.NaN;
+        bool posedNoise;
+        GnssFix posedFix;
+        Vector3<ENU> posedPosition;
+        Quaternion<ENU> posedOrientation;
 
         void OnValidate()
         {
@@ -88,33 +94,50 @@ namespace ROS.Publishers.GroundTruth
 
         protected override void InitPublisher()
         {
-            if (GetBaseLink(out var base_link))
-            {
-                var base_link_ab = base_link.GetComponent<ArticulationBody>();
-                var base_link_rb = base_link.GetComponent<Rigidbody>();
-                body = new MixedBody(base_link_ab, base_link_rb);
-                if (!body.isValid)
-                {
-                    Debug.LogError("Base link doesnt have a valid Rigidbody or ArticulationBody.");
-                    enabled = false;
-                    return;
-                }
-
-                GetRobotGO(out var robotGO);
-                ROSMsg.header.frame_id = "unity_origin";
-                ROSMsg.child_frame_id = $"{robotGO.name}/base_link";
-            }
+            if (!EnsureBody()) return;
+            GetRobotGO(out var robotGO);
+            ROSMsg.header.frame_id = "unity_origin";
+            ROSMsg.child_frame_id = $"{robotGO.name}/base_link";
         }
 
-        protected override void UpdateMessage()
+        bool EnsureBody()
         {
+            if (body != null && body.isValid) return true;
+            if (!GetBaseLink(out var base_link)) return false;
+            var base_link_ab = base_link.GetComponent<ArticulationBody>();
+            var base_link_rb = base_link.GetComponent<Rigidbody>();
+            body = new MixedBody(base_link_ab, base_link_rb);
+            if (!body.isValid)
+            {
+                Debug.LogError("Base link doesnt have a valid Rigidbody or ArticulationBody.");
+                enabled = false;
+                return false;
+            }
+            return true;
+        }
+
+        // base_link in unity_origin, the pose this publisher writes. A second call at the
+        // same sim time returns that sample, so the transform tree cannot step the walk again.
+        internal bool EnuPoseAt(double nowS, out Vector3<ENU> position, out Quaternion<ENU> orientation)
+        {
+            if (nowS == posedAtS && addNoise == posedNoise && fix == posedFix)
+            {
+                position = posedPosition;
+                orientation = posedOrientation;
+                return true;
+            }
+            if (!EnsureBody())
+            {
+                position = default;
+                orientation = new Quaternion<ENU>(0f, 0f, 0f, 1f);
+                return false;
+            }
             ApplyFix();
-            ROSMsg.header.stamp = new TimeStamp(Clock.time);
-            var position = body.position.To<ENU>();
-            var orientation = body.rotation.To<ENU>();
+            position = body.position.To<ENU>();
+            orientation = body.rotation.To<ENU>();
             if (addNoise)
             {
-                StepNoise(Clock.time);
+                StepNoise(nowS);
                 position.x += positionErrorM.x;
                 position.y += positionErrorM.y;
                 position.z += positionErrorM.z;
@@ -129,6 +152,18 @@ namespace ROS.Publishers.GroundTruth
                 noiseTimeS = double.NaN;
                 noiseSeeded = false;
             }
+            posedAtS = nowS;
+            posedNoise = addNoise;
+            posedFix = fix;
+            posedPosition = position;
+            posedOrientation = orientation;
+            return true;
+        }
+
+        protected override void UpdateMessage()
+        {
+            if (!EnuPoseAt(Clock.time, out Vector3<ENU> position, out Quaternion<ENU> orientation)) return;
+            ROSMsg.header.stamp = new TimeStamp(Clock.time);
             ROSMsg.pose.pose.position = position;
             ROSMsg.pose.pose.orientation = orientation;
 
