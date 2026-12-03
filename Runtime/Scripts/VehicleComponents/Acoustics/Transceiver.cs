@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
@@ -5,33 +6,14 @@ using UnityEngine;
 using Unity.Robotics.Core; //Clock
 using DefaultNamespace.Water; // WaterQueryModel
 using Icosphere = DefaultNamespace.IcoSphere;
-using ROS.Core;
 using DefaultNamespace;
 
 namespace VehicleComponents.Acoustics
 {
 
-    public class StringStamped
-    {
-        public string Data;
-        public double TimeSent;
-        public double TimeReceived;
-       
-        public StringStamped(string data, double timeSent)
-        {
-            Data = data;
-            this.TimeSent = timeSent;
-        }
-
-        public void Received(double time)
-        {
-            TimeReceived = time;
-        }
-    }
-
     [AddComponentMenu("Smarc/Acoustics/Transceiver")]
     [RequireComponent(typeof(MeshFilter))]
-    public class Transceiver : MonoBehaviour, ISoundVelocityUser, IROSPublishable
+    public class Transceiver : MonoBehaviour, ISoundVelocityUser
     {   
         [Tooltip("Speed of sound underwater, defaults to 1500m/s.")]
         public float SoundVelocity = 1500f;
@@ -90,10 +72,9 @@ namespace VehicleComponents.Acoustics
         public GameObject SelfRobotGO {get; private set;}
 
 
-        // cant send/receive a million things
-        // in one tick, so we queue them up
-        Queue<string> sendQueue;
-        Queue<StringStamped> receiveQueue;
+        // Every arrival goes to every listener: direct path and echoes alike, each marked IsFirstArrival or not.
+        // A modem keeps only first arrivals; echoes stay available to anything that wants the multipath.
+        public event Action<AcousticPacket> PacketArrived;
         
 
         public void SetSoundVelocity(float vel)
@@ -110,21 +91,28 @@ namespace VehicleComponents.Acoustics
             if(TerrainGO == null)
             {
                 Debug.LogWarning("Terrain game object not set, trying to find one myself...");
-                TerrainGO = FindFirstObjectByType<Terrain>().gameObject;
+                var terrain = FindFirstObjectByType<Terrain>();
+                if(terrain != null) TerrainGO = terrain.gameObject;
             }
-            terrainColliderID = TerrainGO.GetComponent<Collider>().GetInstanceID();
-            if(terrainColliderID == 0)
+            // The vehicle prefabs carry an active transceiver, so it must survive scenes without terrain.
+            // terrainColliderID stays 0 there, which no collider has, so bottom echoes never happen.
+            if(TerrainGO == null)
             {
-                Debug.LogWarning("Terrain collider ID is 0, something is wrong!");
+                Debug.LogWarning($"[{name}] No terrain in the scene, so no bottom echoes.");
+            }
+            else
+            {
+                terrainColliderID = TerrainGO.GetComponent<Collider>().GetInstanceID();
+                if(terrainColliderID == 0)
+                {
+                    Debug.LogWarning("Terrain collider ID is 0, something is wrong!");
+                }
             }
 
             Icosphere.Create(gameObject, BottomFiringResolution);
             // because the icosphre creates 0-centered sphere, we can use the verts as vectors
             entireSphereVecs = GetComponent<MeshFilter>().mesh.vertices;
             FilterCompleteSphere();
-
-            sendQueue = new Queue<string>();
-            receiveQueue = new Queue<StringStamped>();
 
             SelfRobotGO = Utils.FindParentWithTag(gameObject, "robot", false);
         }
@@ -167,7 +155,31 @@ namespace VehicleComponents.Acoustics
             bottomFiringVectors = selectedVecs.ToArray();
         }
 
-        bool FrontSphereCast(Vector3 from, Vector3 to, out RaycastHit hit, float maxDist = Mathf.Infinity)
+        /// <summary>
+        /// A sphere cast whose blocking hit is the nearest one not on this transceiver's own vehicle.
+        /// A cast that starts at this transceiver starts inside its vehicle and can meet that vehicle's hull,
+        /// fins or propellers on the way out; its own body does not block its own sound.
+        /// Distance 0 means the sphere already overlapped that collider at the start; SphereCast never
+        /// reported those, so they stay ignored.
+        /// </summary>
+        bool SphereCastPastOwnVehicle(Vector3 start, Vector3 direction, float distance, out RaycastHit hit)
+        {
+            hit = new RaycastHit();
+            bool blocked = false;
+            foreach(var candidate in Physics.SphereCastAll(start, MinChannelRadius, direction, distance))
+            {
+                if(candidate.distance == 0) continue;
+                if(HitTargetTx(candidate, this)) continue;
+                if(blocked && candidate.distance >= hit.distance) continue;
+                hit = candidate;
+                blocked = true;
+            }
+            return blocked;
+        }
+
+        // startsAtThisTransceiver: the cast leaves from inside this vehicle, so its own body is excused.
+        // A leg that starts elsewhere (an echo point) is blocked by this vehicle like by any other.
+        bool FrontSphereCast(Vector3 from, Vector3 to, bool startsAtThisTransceiver, out RaycastHit hit, float maxDist = Mathf.Infinity)
         {
             if(IgnoreOcclusions){
                 hit = new RaycastHit();
@@ -182,14 +194,15 @@ namespace VehicleComponents.Acoustics
             Vector3 direction = posDiffVec.normalized;
             Vector3 startPos = from + MinChannelRadius * direction;
             float castDist = Mathf.Min(maxDist, dist) - MinChannelRadius;
+            if(startsAtThisTransceiver) return SphereCastPastOwnVehicle(startPos, direction, castDist, out hit);
             return Physics.SphereCast(startPos, MinChannelRadius, direction, out hit, castDist);
         }
 
 
-        void TransmitDirectPath(string data, Transceiver tx)
+        void AddDirectPathDelay(Transceiver tx, List<float> delaysS)
         {
             RaycastHit hit;
-            if(FrontSphereCast(transform.position, tx.transform.position, out hit))
+            if(FrontSphereCast(transform.position, tx.transform.position, startsAtThisTransceiver: true, out hit))
             {
                 // ignore the body that ONLY the target tx is attached to
                 if(!HitTargetTx(hit, tx))
@@ -203,12 +216,12 @@ namespace VehicleComponents.Acoustics
             
             // There is an unobstructed corridor
             float delay = Vector3.Distance(transform.position, tx.transform.position) / SoundVelocity;
-            StartCoroutine(TransmitWithDelay(data, tx, delay));
+            delaysS.Add(delay);
             if(DrawSignalLines) Debug.DrawLine(transform.position, tx.transform.position, Color.green, 0.1f);
             
         }
 
-        void TransmitSurfaceEcho(string data, Transceiver tx)
+        void AddSurfaceEchoDelay(Transceiver tx, List<float> delaysS)
         {
             // To create an echo from the water surface, we need to
             // find out _where_ on the surface the refleciton would occur.
@@ -284,7 +297,7 @@ namespace VehicleComponents.Acoustics
             // now we check from source to surface for occlusions
 
             RaycastHit sourceToSurfaceHit;
-            if(FrontSphereCast(selfPos, echoPoint, out sourceToSurfaceHit, MaxRange))
+            if(FrontSphereCast(selfPos, echoPoint, startsAtThisTransceiver: true, out sourceToSurfaceHit, MaxRange))
             {
                 // there is a hit, no echo
                 if(DrawSignalLines) Debug.DrawLine(selfPos, sourceToSurfaceHit.point, Color.red, 1);
@@ -295,7 +308,7 @@ namespace VehicleComponents.Acoustics
             // source can reach surface, can the surface reach target?
 
             RaycastHit surfaceToTargetHit;
-            if(FrontSphereCast(echoPoint, tx.transform.position, out surfaceToTargetHit, remainingRangeAfterEcho))
+            if(FrontSphereCast(echoPoint, tx.transform.position, startsAtThisTransceiver: false, out surfaceToTargetHit, remainingRangeAfterEcho))
             {
                 // ignore the body that ONLY the target tx is attached to
                 if(!HitTargetTx(surfaceToTargetHit, tx))
@@ -312,11 +325,11 @@ namespace VehicleComponents.Acoustics
             // TODO could also add in receiver pick-up characteristics here!
             float totalDistanceTraveled = Vector3.Distance(selfPos, echoPoint) + Vector3.Distance(targetPos, echoPoint);
             float delay = totalDistanceTraveled / SoundVelocity;
-            StartCoroutine(TransmitWithDelay(data, tx, delay));
+            delaysS.Add(delay);
 
         }
 
-        void TransmitBottomEcho(string data, Transceiver tx)
+        void AddBottomEchoDelays(Transceiver tx, List<float> delaysS)
         {
             // bottom is problematic, because we cant in good conciense assume its flat like the surface
             // thus we use the shotgun approach:
@@ -341,7 +354,7 @@ namespace VehicleComponents.Acoustics
                 // cast towards the ground
                 RaycastHit groundHit;
                 bool hitTheGround = false;
-                if(Physics.SphereCast(transform.position, MinChannelRadius, towardsBottomDirection, out groundHit, MaxRange))
+                if(SphereCastPastOwnVehicle(transform.position, towardsBottomDirection, MaxRange, out groundHit))
                 {
                     if(groundHit.colliderEntityId == terrainColliderID) hitTheGround = true;
                 }
@@ -418,7 +431,7 @@ namespace VehicleComponents.Acoustics
 
                 float totalDistanceTraveled = groundHit.distance + Vector3.Distance(groundHit.point, targetPos);
                 float delay = totalDistanceTraveled / SoundVelocity;
-                StartCoroutine(TransmitWithDelay(data, tx, delay));
+                delaysS.Add(delay);
                 if(DrawSignalLines)
                 {
                     Debug.DrawLine(groundHit.point, targetHitPoint, Color.blue, 0.1f);
@@ -430,7 +443,7 @@ namespace VehicleComponents.Acoustics
             }
         }
         
-        void Broadcast(string data)
+        void Broadcast(byte[] data, double timeSent)
         {
             if(!WorkInAir)
             {
@@ -457,7 +470,8 @@ namespace VehicleComponents.Acoustics
                 }
 
 
-                TransmitDirectPath(data, tx);
+                var delaysS = new List<float>();
+                AddDirectPathDelay(tx, delaysS);
 
                 // if an echo is to happen...
                 if(EnableEchoing)
@@ -492,57 +506,44 @@ namespace VehicleComponents.Acoustics
                     // -- Shotgun rays to bottom and spheres from reflection points towards target
                     // ^ Doable, accurate enough, accounts for MOST of the reflections. gg.
 
-                    TransmitSurfaceEcho(data, tx);
-                    TransmitBottomEcho(data, tx);
+                    AddSurfaceEchoDelay(tx, delaysS);
+                    AddBottomEchoDelays(tx, delaysS);
+                }
+
+                foreach(var packet in AcousticPacket.ArrivalsOf(data, timeSent, delaysS))
+                {
+                    StartCoroutine(DeliverOnArrival(packet, tx));
                 }
             }
         }
 
-        IEnumerator TransmitWithDelay(string data, Transceiver tx, float delay)
+        IEnumerator DeliverOnArrival(AcousticPacket packet, Transceiver tx)
         {
-            StringStamped dp = new StringStamped(data, Clock.NowTimeInSeconds);
-            yield return new WaitForSeconds(delay);
-            dp.Received(dp.TimeSent + delay);
-            tx.Receive(dp);
+            yield return new WaitForSeconds((float)(packet.TimeReceived - packet.TimeSent));
+            tx.Deliver(packet);
         }
 
-        void Receive(StringStamped data)
+        internal void Deliver(AcousticPacket packet)
         {
-            receiveQueue.Enqueue(data);
+            PacketArrived?.Invoke(packet);
         }
 
         void FixedUpdate()
         {
             if(testBroadcast)
             {
-                Write("Test broadcast from " + name);
+                Write(AsciiBytes.FromString("Test broadcast from " + name), Clock.NowTimeInSeconds);
                 testBroadcast = false;
             }
-            // TODO tie this to some frequency as well.
-            // modems usually have a limit, as a function of
-            // data size
-            if(sendQueue.Count > 0)
-            {
-                string data = sendQueue.Dequeue();
-                Broadcast(data);
-            }
         }
 
-        public StringStamped Read()
+        // data goes on the water as sent at timeSent, the sim time the modem handed it over.
+        // Waiting for a later FixedUpdate sends it up to one slow frame late, and a ping's ticks
+        // do not count that wait.
+        public void Write(byte[] data, double timeSent)
         {
-            if(receiveQueue.Count > 0) return receiveQueue.Dequeue();
-            else return null;
-        }
-
-        public void Write(string data)
-        {
-            // TODO limit size? split?
-            sendQueue.Enqueue(data);
-        }
-
-        public bool HasNewData()
-        {
-            return receiveQueue.Count > 0;
+            // A copy, so the caller can reuse its buffer while this one travels.
+            Broadcast((byte[])data.Clone(), timeSent);
         }
     }
 }

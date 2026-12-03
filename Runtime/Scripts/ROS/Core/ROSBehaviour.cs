@@ -110,7 +110,7 @@ namespace ROS.Core
                     }
                     else
                     {
-                        topic = $"/{robot_name}/{topic}";
+                        topic = NamespacedTopic(robotGO, topic);
                     }
                 }
                 else
@@ -124,6 +124,15 @@ namespace ROS.Core
             StartROS();
         }
 
+
+        /// <summary>
+        /// A relative topic under the robot's namespace: /<robot name>/<topic>.
+        /// The one place that convention lives, for components with more than the one `topic`.
+        /// </summary>
+        public static string NamespacedTopic(GameObject robotGO, string relativeTopic)
+        {
+            return $"/{robotGO.name}/{relativeTopic}";
+        }
 
         /// <summary>
         /// Override this method to initialize the ROS-related objects.

@@ -437,14 +437,13 @@ GameObject:
   - component: {fileID: 5413432037732142865}
   - component: {fileID: 1720671043806470250}
   - component: {fileID: 7815220142831907080}
-  - component: {fileID: 4138280809679271631}
   m_Layer: 0
   m_Name: AcousticTransceiver
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 0
+  m_IsActive: 1
 --- !u!4 &1746381733320680528
 Transform:
   m_ObjectHideFlags: 0
@@ -472,7 +471,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9cc224755f938807d9f9ef16cbb86d5b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  linkName: uw_gps_link
+  linkName: modem_link
   retryUntilSuccess: 1
   rotateForROSCamera: 0
   roll: 0
@@ -522,27 +521,10 @@ MonoBehaviour:
   m_GameObject: {fileID: 988950811040270384}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 016dbd8ae71b408d6a4f4b8ebf74c512, type: 3}
+  m_Script: {fileID: 11500000, guid: f12d5c5b978d95eeb9921c615e103ecb, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: 
-  topic: acoustic/write
-  NotARobot: 0
---- !u!114 &4138280809679271631
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 988950811040270384}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: dbf2f27e10a9f2e2996e03f78016f077, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  topic: acoustic/read
-  NotARobot: 0
-  frequency: 10
-  ignoreSensorState: 0
+  m_EditorClassIdentifier: SMARC.SMARCAssets::ROS.SuccorfishModem_PubSub
+  TeensyFrontEnd: 1
 --- !u!1 &999663048718277597
 GameObject:
   m_ObjectHideFlags: 0
@@ -1636,6 +1618,7 @@ Transform:
   - {fileID: 4393677032737626434}
   - {fileID: 3011662749110257224}
   - {fileID: 6254262171805461062}
+  - {fileID: 2652073614379693638}
   m_Father: {fileID: 5689456610011998179}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!171741748 &7527577604488367696
@@ -2316,7 +2299,6 @@ GameObject:
   m_Component:
   - component: {fileID: 7900622737890909971}
   - component: {fileID: 5773611092854365375}
-  - component: {fileID: 4327638382279289019}
   m_Layer: 0
   m_Name: 'Battery '
   m_TagString: Untagged
@@ -2365,21 +2347,6 @@ MonoBehaviour:
   maxVoltage: 36.5
   minVoltage: 30
   currentVoltage: 36.5
---- !u!114 &4327638382279289019
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 4338952176808693577}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 0805bcd44159412bf9d9ee2da135138b, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  topic: smarc/battery_percent
-  NotARobot: 0
-  frequency: 10
 --- !u!1 &4388573738009536263
 GameObject:
   m_ObjectHideFlags: 0
@@ -3518,6 +3485,7 @@ Transform:
   - {fileID: 383805222168980453}
   - {fileID: 1917394278383587427}
   - {fileID: 1817220385461931852}
+  - {fileID: 6927483915281544709}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!114 &8668254569035309991
@@ -4101,3 +4069,122 @@ Transform:
     type: 3}
   m_PrefabInstance: {fileID: 61282073171269666}
   m_PrefabAsset: {fileID: 0}
+--- !u!1001 &7682388628050766760
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 5689456610011998179}
+    m_Modifications:
+    - target: {fileID: 628326655526641662, guid: 54bab9885e32841659014f4170bafc82,
+        type: 3}
+      propertyPath: m_Name
+      value: SmarcROS
+      objectReference: {fileID: 0}
+    - target: {fileID: 774071767909129645, guid: 54bab9885e32841659014f4170bafc82,
+        type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 774071767909129645, guid: 54bab9885e32841659014f4170bafc82,
+        type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 774071767909129645, guid: 54bab9885e32841659014f4170bafc82,
+        type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 774071767909129645, guid: 54bab9885e32841659014f4170bafc82,
+        type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 774071767909129645, guid: 54bab9885e32841659014f4170bafc82,
+        type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 774071767909129645, guid: 54bab9885e32841659014f4170bafc82,
+        type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 774071767909129645, guid: 54bab9885e32841659014f4170bafc82,
+        type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 774071767909129645, guid: 54bab9885e32841659014f4170bafc82,
+        type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 774071767909129645, guid: 54bab9885e32841659014f4170bafc82,
+        type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 774071767909129645, guid: 54bab9885e32841659014f4170bafc82,
+        type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 54bab9885e32841659014f4170bafc82, type: 3}
+--- !u!4 &6927483915281544709 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 774071767909129645, guid: 54bab9885e32841659014f4170bafc82,
+    type: 3}
+  m_PrefabInstance: {fileID: 7682388628050766760}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1 &3439485362865453517
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 2652073614379693638}
+  - component: {fileID: 4197884451150236481}
+  m_Layer: 0
+  m_Name: modem_link
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &2652073614379693638
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3439485362865453517}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: -0.15, z: 0.4}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 383805222168980453}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &4197884451150236481
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3439485362865453517}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fba5fd74d37a6cf4284698624eb8f6aa, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  IsBaseLink: 0

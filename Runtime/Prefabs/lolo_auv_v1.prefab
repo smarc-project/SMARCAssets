@@ -4622,6 +4622,7 @@ Transform:
   - {fileID: 1711407556501657870}
   - {fileID: 4907145451434052186}
   - {fileID: 3026341041441641882}
+  - {fileID: 5956900350596540051}
   m_Father: {fileID: 2802199936676877118}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!114 &2668597019550692420
@@ -5209,14 +5210,13 @@ GameObject:
   - component: {fileID: 5066599678716515207}
   - component: {fileID: 8840382467081003471}
   - component: {fileID: 3715450369158663729}
-  - component: {fileID: 7686788294494985145}
   m_Layer: 0
   m_Name: AcousticTransceiver
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 0
+  m_IsActive: 1
 --- !u!4 &4680136203644153017
 Transform:
   m_ObjectHideFlags: 0
@@ -5244,7 +5244,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9cc224755f938807d9f9ef16cbb86d5b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  linkName: usbl_link
+  linkName: modem_link
   retryUntilSuccess: 1
   rotateForROSCamera: 0
   roll: 0
@@ -5294,27 +5294,10 @@ MonoBehaviour:
   m_GameObject: {fileID: 6423812329037755220}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 016dbd8ae71b408d6a4f4b8ebf74c512, type: 3}
+  m_Script: {fileID: 11500000, guid: f12d5c5b978d95eeb9921c615e103ecb, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: 
-  topic: acoustic/write
-  NotARobot: 0
---- !u!114 &7686788294494985145
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 6423812329037755220}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: dbf2f27e10a9f2e2996e03f78016f077, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  topic: acoustic/read
-  NotARobot: 0
-  frequency: 10
-  ignoreSensorState: 0
+  m_EditorClassIdentifier: SMARC.SMARCAssets::ROS.SuccorfishModem_PubSub
+  TeensyFrontEnd: 1
 --- !u!1 &6457017357334138823
 GameObject:
   m_ObjectHideFlags: 0
@@ -9797,3 +9780,48 @@ Transform:
     type: 3}
   m_PrefabInstance: {fileID: 8892649325116268424}
   m_PrefabAsset: {fileID: 0}
+--- !u!1 &3789339940848559629
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 5956900350596540051}
+  - component: {fileID: 8339686736313168568}
+  m_Layer: 0
+  m_Name: modem_link
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &5956900350596540051
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3789339940848559629}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0.7302, z: 1.8203}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 8762727590247875068}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &8339686736313168568
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3789339940848559629}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fba5fd74d37a6cf4284698624eb8f6aa, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  IsBaseLink: 0
