@@ -28,7 +28,9 @@ namespace VehicleComponents.Sensors
         [SerializeField, Min(1)]
         private int SmoothOverFramesNum = 1; // size of the queue
         [SerializeField]
-        private float LoadCellRadius = 0.2f; // radius of the load cells placement
+        private bool Reposition = false; // if true, reposition the load cells in a circle with the given radius
+        [SerializeField]
+        private float LoadCellRadius = 0.03873f; // radius of the load cells placement
         [SerializeField]
         private float RopeLeverArm = 0.05f; // lever arm of the rope attachment point
         [SerializeField]
@@ -86,15 +88,15 @@ namespace VehicleComponents.Sensors
         void OnValidate()
         {
             // reposition the load cells
-            if (loadCell1 != null && loadCell2 != null && loadCell3 != null)
+            if (loadCell1 != null && loadCell2 != null && loadCell3 != null && Reposition)
             {
                 Transform [] cells = GetLoadCells();
-                float offset = cells.Length == 4 ? Mathf.PI/4 : 0; // offset the angle for 4 LC to start in the corner
+                float offset = cells.Length == 4 ? Mathf.PI/4 : -Mathf.PI/3; 
                 float angle;
                 for (int i = 0; i < cells.Length; i++)
                 {
                     angle = i*2*Mathf.PI/cells.Length + offset;
-                    cells[i].transform.localPosition = new Vector3(LoadCellRadius * Mathf.Sin(angle), 0, LoadCellRadius * Mathf.Cos(angle));
+                    cells[i].transform.localPosition = new Vector3(LoadCellRadius * Mathf.Sin(angle), cells[i].transform.localPosition.y, LoadCellRadius * Mathf.Cos(angle));
                 }
                 loadCells = cells;
                 LoadCellReadings = new float[cells.Length];
