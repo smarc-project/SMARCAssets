@@ -2,7 +2,6 @@ using UnityEngine;
 using SensorLoadCells3D = VehicleComponents.Sensors.LoadCells3D;
 using ROS.Core;
 using RosMessageTypes.Std;
-using System.Text.RegularExpressions;
 
 namespace ROS.Publishers
 {
@@ -10,22 +9,13 @@ namespace ROS.Publishers
     [RequireComponent(typeof(SensorLoadCells3D))]
     class LoadCells3D_Pub : ROSSensorPublisher<Float32Msg, SensorLoadCells3D>
     {
-        private int index;
-
+        [SerializeField, Tooltip("Index of the load cell to publish. 0-2 for 3 load cells, 0-3 for 4 load cells."), Range(0, 3)]
+        private int index=0;
         protected override void InitPublisher()
         {
-            // expect the topic name to contain "/load_cell_<1-4>_weight", where i is the index of the load cell to publish
-            Match match = Regex.Match(topic, @"/load_cell_([1-4])");
-            if (!match.Success)
-            {
-                Debug.LogError($"[LoadCells3D_Pub] Topic name [{topic}] is not in the expected format. Expected format: /load_cell_<1-4>_weight.");
-                enabled = false;
-                return;
-            }
-            // match.Groups[0]...whole match, Groups[1]...The first group in parenthesis
-            index = match.Groups[1].Value[0] - '1'; // char algebra to convert to index
+            // disable if the index is out of range
+            if (index == 3 && DataSource.loadCell4 == null) enabled = false;
         }
-
         protected override void UpdateMessage()
         {
             if (index >= DataSource.LoadCellReadings.Length) return;

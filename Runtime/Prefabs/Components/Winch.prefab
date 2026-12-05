@@ -1830,6 +1830,7 @@ MonoBehaviour:
   loadCell3: {fileID: 3776292890346400553}
   loadCell4: {fileID: 8522971224121879217}
   SmoothOverFramesNum: 1
+  Reposition: 0
   LoadCellRadius: 0.1
   RopeLeverArm: 0.05
   DebugMode: 0
@@ -1869,10 +1870,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 88939a9f6b5f0a04fae259c350cdb4bd, type: 3}
   m_Name: 
   m_EditorClassIdentifier: SMARC.SMARCAssets::ROS.Publishers.LoadCells3D_Pub
-  topic: sensor/load_cell_1_weight
+  topic: sensor/load_cell_1_1_weight
   NotARobot: 0
   frequency: 10
   ignoreSensorState: 0
+  index: 0
 --- !u!114 &6727078708882305002
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1885,10 +1887,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 88939a9f6b5f0a04fae259c350cdb4bd, type: 3}
   m_Name: 
   m_EditorClassIdentifier: SMARC.SMARCAssets::ROS.Publishers.LoadCells3D_Pub
-  topic: sensor/load_cell_2_weight
+  topic: sensor/load_cell_1_2_weight
   NotARobot: 0
   frequency: 10
   ignoreSensorState: 0
+  index: 1
 --- !u!114 &7095472666607282129
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1901,10 +1904,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 88939a9f6b5f0a04fae259c350cdb4bd, type: 3}
   m_Name: 
   m_EditorClassIdentifier: SMARC.SMARCAssets::ROS.Publishers.LoadCells3D_Pub
-  topic: sensor/load_cell_3_weight
+  topic: sensor/load_cell_7_1_weight
   NotARobot: 0
   frequency: 10
   ignoreSensorState: 0
+  index: 2
 --- !u!114 &3302583078936192147
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1930,10 +1934,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 88939a9f6b5f0a04fae259c350cdb4bd, type: 3}
   m_Name: 
   m_EditorClassIdentifier: SMARC.SMARCAssets::ROS.Publishers.LoadCells3D_Pub
-  topic: sensor/load_cell_4_weight
+  topic: sensor/load_cell_7_2_weight
   NotARobot: 0
   frequency: 10
   ignoreSensorState: 0
+  index: 3
 --- !u!1 &5220342865308887040
 GameObject:
   m_ObjectHideFlags: 0
