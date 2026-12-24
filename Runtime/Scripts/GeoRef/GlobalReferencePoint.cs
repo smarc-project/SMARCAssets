@@ -1,3 +1,4 @@
+using System;
 using CoordinateSharp;
 using UnityEngine;
 
@@ -173,6 +174,24 @@ namespace GeoRef
                 (var lat, var lon) = GetLatLonFromUTM(utm_easting, utm_northing);
                 return (lat, lon);
             }
+        }
+
+        /// <summary>
+        /// Degrees to add to an angle measured clockwise from Unity +Z to get it from true north.
+        /// +Z is grid north in UTM (convergence of the reference zone at that point)
+        /// and true north in WebMercator (0).
+        /// </summary>
+        public double GetMeridianConvergenceFromUnityXZ(float x, float z)
+        {
+            if (UnityCoordinateFrame == UnityCoordinateFrame.WebMercator) return 0;
+            var (lat, lon) = GetLatLonFromUnityXZ(x, z);
+            // Zone N's central meridian is 6N - 183 degrees. The spherical convergence
+            // atan(tan(lon - lon0) * sin(lat)) is within 5e-6 degrees of the WGS84 ellipsoid
+            // value (pyproj get_factors) at 55-69 N up to 3 degrees off the central meridian.
+            var centralMeridian = UTMZone * 6 - 183;
+            var degToRad = Math.PI / 180;
+            var dLon = (lon - centralMeridian) * degToRad;
+            return Math.Atan(Math.Tan(dLon) * Math.Sin(lat * degToRad)) / degToRad;
         }
 
         public (double easting, double northing) GetWebMercatorFromLatLon(double lat, double lon)

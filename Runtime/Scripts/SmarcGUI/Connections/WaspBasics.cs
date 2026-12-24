@@ -3,6 +3,7 @@ using Force;
 using GeoRef;
 using SmarcGUI.MissionPlanning.Params;
 using UnityEngine;
+using Utils = DefaultNamespace.Utils;
 
 
 namespace SmarcGUI.Connections
@@ -68,11 +69,11 @@ namespace SmarcGUI.Connections
                 posGP.altitude = body.position.y;
                 mqttClient.Publish(waspHeartbeat.TopicBase+"sensor/position", posGP.ToJson());
 
-                // Unity's axes are already correct for heading :)
-                float heading = body.rotation.eulerAngles.y;
+                float convergence = Utils.MeridianConvergenceAt(globalReferencePoint, body.position);
+                float heading = Utils.CompassDegrees(body.rotation * Vector3.forward, convergence);
                 mqttClient.Publish(waspHeartbeat.TopicBase+"sensor/heading", heading.ToString());
 
-                float course = body.velocity.sqrMagnitude > 0.05*0.05 ? Mathf.Atan2(body.velocity.x, body.velocity.z) * Mathf.Rad2Deg : heading;
+                float course = Utils.CourseDegrees(body.velocity, body.rotation * Vector3.forward, convergence);
                 mqttClient.Publish(waspHeartbeat.TopicBase+"sensor/course", course.ToString());
 
                 float speed = body.velocity.magnitude;
