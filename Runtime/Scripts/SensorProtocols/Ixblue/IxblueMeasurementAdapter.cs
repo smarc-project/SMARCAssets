@@ -2,6 +2,8 @@ using System;
 using UnityEngine;
 using Unity.Robotics.ROSTCPConnector.ROSGeometry;
 using VehicleComponents.Sensors;
+using GeoRef;
+using Utils = DefaultNamespace.Utils;
 
 namespace SensorProtocols.Ixblue
 {
@@ -17,23 +19,37 @@ namespace SensorProtocols.Ixblue
 
         public bool HasSources => imu != null && gps != null;
 
+        GlobalReferencePoint globalReferencePoint;
+
+        void Awake()
+        {
+            globalReferencePoint = FindFirstObjectByType<GlobalReferencePoint>();
+            if (globalReferencePoint == null)
+                Debug.LogWarning("No GlobalReferencePoint in the scene, iXblue attitude is sent from Unity +Z.");
+        }
+
         public IxblueSample GetSample() 
         {
           if (!HasSources)
             throw new InvalidOperationException(
                 "Assign both an IMU and GPS to the iXblue measurement adapter.");
 
+          // The INS gives its attitude from true north and +Z is grid north in a UTM scene,
+          // so turn the orientation by the convergence once (+ about +Y is clockwise from above)
+          // and build the quaternion, axes and heading of the packet from that.
+          var position = imu.transform.position;
+          float convergence = Utils.MeridianConvergenceAt(globalReferencePoint, position);
+          Quaternion trueOrientation = Quaternion.AngleAxis(convergence, Vector3.up) * imu.orientation;
+
           // Convert orientation to ROS FLU convention.
-          var quaternion = imu.orientation.To<FLU>();
+          var quaternion = trueOrientation.To<FLU>();
 
           // Calculate maritime heading, roll and pitch.
-          Quaternion unityOrientation = imu.orientation;
+          Vector3 forward = trueOrientation * Vector3.forward;
+          Vector3 left = trueOrientation * Vector3.left;
+          Vector3 up = trueOrientation * Vector3.up;
 
-          Vector3 forward = unityOrientation * Vector3.forward;
-          Vector3 left = unityOrientation * Vector3.left;
-          Vector3 up = unityOrientation * Vector3.up;
-
-          float heading = Mathf.Repeat(Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg, 360f);
+          float heading = Utils.CompassDegrees(forward, 0);
 
           float horizontalForward = Mathf.Sqrt(forward.x * forward.x + forward.z * forward.z);
 

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using Force;
+using GeoRef;
 using MathNet.Numerics.LinearAlgebra;
 using MathNet.Numerics.LinearAlgebra.Double;
 using UnityEngine;
@@ -247,6 +248,49 @@ namespace DefaultNamespace
         public static Vector3 ToVector3(this Vector<double> vec)
         {
             return new Vector3((float)vec[0], (float)vec[1], (float)vec[2]);
+        }
+
+        /// <summary>
+        /// Compass angle of a world direction in degrees, in [0, 360), clockwise, 90 = east.
+        /// The direction is projected onto the XZ plane first, so pitch and vertical speed do not change it.
+        /// The angle is measured from Unity +Z, plus convergenceDeg: pass the meridian convergence
+        /// (GlobalReferencePoint.GetMeridianConvergenceFromUnityXZ) to get it from true north, 0 to get it from +Z.
+        /// </summary>
+        public static float CompassDegrees(Vector3 direction, float convergenceDeg)
+        {
+            direction.y = 0;
+            var angle = Vector3.SignedAngle(Vector3.forward, direction, Vector3.up);
+            float compass = (angle + convergenceDeg + 360) % 360;
+            // a hair below 360 can round up to 360f on the way out, which is north again
+            return compass >= 360f ? 0f : compass;
+        }
+
+        /// <summary>
+        /// Below this horizontal speed a vehicle has no course worth the name (it is noise around zero),
+        /// so its course is its heading.
+        /// </summary>
+        public const float StoppedSpeedMps = 0.05f;
+
+        /// <summary>
+        /// Course over ground in degrees, in [0, 360), with the same convergence as CompassDegrees.
+        /// Only horizontal speed gives a course: below StoppedSpeedMps of it (a vehicle sinking or
+        /// rising in place counts as stopped) the course is the heading of forward.
+        /// </summary>
+        public static float CourseDegrees(Vector3 velocity, Vector3 forward, float convergenceDeg)
+        {
+            var horizontal = Vector3.ProjectOnPlane(velocity, Vector3.up);
+            bool stopped = horizontal.sqrMagnitude < StoppedSpeedMps * StoppedSpeedMps;
+            return CompassDegrees(stopped ? forward : velocity, convergenceDeg);
+        }
+
+        /// <summary>
+        /// Meridian convergence in degrees at a world position, for CompassDegrees.
+        /// 0 without a reference point, since then there is no lat/lon and +Z is taken as north.
+        /// </summary>
+        public static float MeridianConvergenceAt(GlobalReferencePoint reference, Vector3 position)
+        {
+            if (reference == null) return 0;
+            return (float)reference.GetMeridianConvergenceFromUnityXZ(position.x, position.z);
         }
 
         public static GameObject FindChildWithTag(GameObject parent, string tag)

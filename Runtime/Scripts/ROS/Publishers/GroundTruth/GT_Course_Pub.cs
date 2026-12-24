@@ -2,6 +2,8 @@ using UnityEngine;
 using ROS.Core;
 using RosMessageTypes.Std;
 using Force;
+using Utils = DefaultNamespace.Utils;
+using GeoRef;
 
 
 namespace ROS.Publishers.GroundTruth
@@ -10,11 +12,16 @@ namespace ROS.Publishers.GroundTruth
     class GT_Course_Pub : ROSPublisher<Float32Msg>
     {
         MixedBody body;
+        Transform base_link;
+        GlobalReferencePoint globalReferencePoint;
 
 
         protected override void InitPublisher()
         {
-            if (GetBaseLink(out var base_link))
+            globalReferencePoint = FindFirstObjectByType<GlobalReferencePoint>();
+            if (globalReferencePoint == null)
+                Debug.LogWarning("No GlobalReferencePoint in the scene, course is published from Unity +Z.");
+            if (GetBaseLink(out base_link))
             {
                 var base_link_ab = base_link.GetComponent<ArticulationBody>();
                 var base_link_rb = base_link.GetComponent<Rigidbody>();
@@ -30,9 +37,8 @@ namespace ROS.Publishers.GroundTruth
 
         protected override void UpdateMessage()
         {
-            var course = Vector3.SignedAngle(Vector3.forward, body.velocity, Vector3.up);
-            course = (course + 360) % 360;
-            ROSMsg.data = course;
+            var convergence = Utils.MeridianConvergenceAt(globalReferencePoint, body.position);
+            ROSMsg.data = Utils.CourseDegrees(body.velocity, base_link.forward, convergence);
         }
     }
 }
