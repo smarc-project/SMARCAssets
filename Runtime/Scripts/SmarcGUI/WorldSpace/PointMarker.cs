@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
+using Utils = DefaultNamespace.Utils;
+using GeoRef;
 
 using SmarcGUI.MissionPlanning;
 using TMPro;
@@ -33,6 +35,7 @@ namespace SmarcGUI.WorldSpace
         public Transform toleranceMarker;
 
         GUIState guiState;
+        GlobalReferencePoint globalReferencePoint;
         bool isSelected = false;    
         bool isFar = false;
 
@@ -47,6 +50,7 @@ namespace SmarcGUI.WorldSpace
         void Awake()
         {
             guiState = FindFirstObjectByType<GUIState>();
+            globalReferencePoint = FindFirstObjectByType<GlobalReferencePoint>();
             farAwayDistSq = FarAwayDistance * FarAwayDistance;
 
             var das = dragArrows.GetComponent<DragArrows>();
@@ -130,7 +134,9 @@ namespace SmarcGUI.WorldSpace
         {
             if(param == null) return;
             paramHeading = param;
-            headingCone.localEulerAngles = new Vector3(0, param.GetHeading(), 0);
+            // the task heading is from true north, Unity yaw is from +Z
+            var convergence = Utils.MeridianConvergenceAt(globalReferencePoint, transform.position);
+            headingCone.localEulerAngles = new Vector3(0, param.GetHeading() - convergence, 0);
         }
 
         public void SetOrientationParam(IParamHasOrientation param)

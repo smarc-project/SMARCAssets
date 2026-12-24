@@ -320,13 +320,11 @@ namespace SmarcGUI
                 }
                 // calculate the angle the camera is looking towards
                 // and turn it into a compass direction
-                // project forward onto the xz plane
-                camForward.y = 0;
-                float angle = Vector3.SignedAngle(Vector3.forward, camForward, Vector3.up);
-                // convert to compass direction
+                var camPosition = CurrentCam.transform.position;
+                float convergence = Utils.MeridianConvergenceAt(globalReferencePoint, camPosition);
+                float angle = Utils.CompassDegrees(camForward, convergence);
                 string[] compassDirections = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
-                int index = Mathf.RoundToInt((angle + 360) / 45) % 8;
-                angle = (angle + 360) % 360; // normalize angle to [0, 360)
+                int index = Mathf.RoundToInt(angle / 45) % 8;
                 ComapssText.text = $"{angle:F1}° ({compassDirections[index]})";
             }
         }
